@@ -102,5 +102,5 @@ CMD ["node","ui-peer-e2e.mjs"]
 # App-only video from the same verified Playwright journey. No public tunnel.
 FROM transport-test AS demo-capture
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
-COPY tests/capture-demo.mjs ./
+COPY tests/capture-demo.mjs tests/capture-collage.mjs ./
 CMD ["node","capture-demo.mjs"]

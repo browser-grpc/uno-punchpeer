@@ -63,3 +63,7 @@ The journal E2E now kills the native process after event 1, before a checkpoint 
 ## Inspector-visible Git history (2026-12-26)
 
 Added the typed History RPC and inline Uno revision-history card. Full local CI passed on the mini. The 5-channel transport test compared the four actual streamed history OIDs (including base revisions/status) to the local branch, with genesis replay, checkpoint replay, append and Git fsck (39 inbound/42 outbound frames). The 3-channel full Uno photo/PWA journey now exercises a disposable **Git-backed** runtime and verifies both accepted revisions plus the actual commit ID label (78/82 frames); synthetic screenshot visually reviewed. The 5-channel conflict test also uses a Git journal and asserts six commits for six accepted writes, with conflicts and reviewer-version discard not generating events (96/89 frames). Added schema evolution guidance. No data journal was pushed, no external CI or public deployment.
+
+## Updated Git-backed contest media (2026-12-26)
+
+The local demo target rebuilt and passed. In the recording, an extra real offline conflict was detected and explicitly rebased after the normal create/resolve/reload/resync and streamed Git history walkthrough. The complete synchronized app-only cut is 73.08s, 1414×900 H.264, silent; verified decoded frames show exact evidence, history, conflict and final synchronization. The Docker collage script produced 1478×1864 PNG from four unchanged synthetic app screenshots; visual review complete. No submission or public exposure.

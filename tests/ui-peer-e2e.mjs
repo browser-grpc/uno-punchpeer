@@ -14,7 +14,7 @@ const server=await startSite(0,'127.0.0.1',guard?.handler??bridge.handler);
 let url=`http://127.0.0.1:${server.address().port}/`, tunnel, browser;
 const errors=[];
 const recordDir=process.env.PUNCHPEER_RECORD_DIR;
-const recordings=[];let readyAt=0;
+const recordings=[];let readyAt=0,finishedAt=0;
 const demoPause=ms=>recordDir?new Promise(r=>setTimeout(r,ms)):Promise.resolve();
 async function demoScroll(page,delta){if(recordDir){await page.mouse.move(190,700);await page.mouse.wheel(0,delta);await demoPause(900);}};
 const button=(page,name)=>page.getByRole('button',{name,exact:true});
@@ -50,6 +50,11 @@ async function add(page,title,location){
   await demoPause(1500);
   await button(page,'Add finding').press('Enter');
   await text(page,title).waitFor({state:'attached',timeout:15000});
+}
+async function persisted(page,title,expected){
+  const until=Date.now()+30000;let row;
+  while(Date.now()<until){row=await page.evaluate(async title=>JSON.parse(await(await import('/punchpeer-bridge.mjs')).loadDrafts()).find(f=>f.title===title),title);if(row&&Object.entries(expected).every(([k,v])=>row[k]===v))return;await new Promise(r=>setTimeout(r,150));}
+  throw Error('Demo finding did not reach expected persisted state: '+JSON.stringify(expected));
 }
 try{
   if(guard){tunnel=await startQuickTunnel(server.address().port,guard);url=tunnel.origin+'/';}
@@ -144,6 +149,25 @@ try{
   await a.page.mouse.move(950,700);await a.page.mouse.wheel(0,900);await new Promise(r=>setTimeout(r,700));
   if(process.env.PUNCHPEER_ARTIFACTS)await a.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-history.png',animations:'disabled'});
   await demoPause(3500);await button(a.page,'Hide history for Loose handrail').press('Enter');
+  if(recordDir){
+    // Real two-inspector conflict from the same reviewed finding, not a second staged screen.
+    const finding='Loose handrail';
+    for(const p of [a.page,b.page])await persisted(p,finding,{revision:2,baseRevision:2,pending:false,resolved:true});
+    await demoScroll(b.page,-1500);await button(b.page,'Disconnect').press('Enter');await enabled(b.page,'Connect review peer');await b.ctx.setOffline(true);await demoPause(1000);
+    await demoScroll(b.page,1000);await button(b.page,'Reopen').press('Enter');await persisted(b.page,finding,{revision:3,baseRevision:2,pending:true,resolved:false});await demoPause(2000);
+    await button(a.page,'Reopen').press('Enter');await persisted(a.page,finding,{revision:3,baseRevision:3,pending:false,resolved:false});
+    // Findings are alphabetically ordered; the first Resolve is Loose handrail.
+    assert.equal(await button(a.page,'Resolve').count(),2);await button(a.page,'Resolve').first().press('Enter');await persisted(a.page,finding,{revision:4,baseRevision:4,pending:false,resolved:true});await demoPause(1500);
+    await demoScroll(b.page,-1500);await b.ctx.setOffline(false);await connectPage(b.page);
+    await text(b.page,'Conflict • your change kept locally').waitFor({state:'attached',timeout:20000});await persisted(b.page,finding,{revision:3,baseRevision:2,pending:true,resolved:false,conflict:true});
+    await demoScroll(b.page,1500);await demoPause(4000);
+    if(process.env.PUNCHPEER_ARTIFACTS)await b.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-demo-conflict.png',animations:'disabled'});
+    await button(b.page,'Keep my change').press('Enter');
+    for(const p of [a.page,b.page])await persisted(p,finding,{revision:5,baseRevision:5,pending:false,resolved:false,conflict:false});
+    await demoPause(3500);
+    assert.equal(bridge.counters.dataChannels,4,'recorded conflict includes actual reconnect');
+  }
+
   await demoScroll(b.page,1500);await demoPause(5000);
   if(process.env.PUNCHPEER_ARTIFACTS){
     await mkdir(process.env.PUNCHPEER_ARTIFACTS,{recursive:true});
@@ -154,6 +178,7 @@ try{
     await b.page.mouse.move(190,700);await b.page.mouse.wheel(0,900);await new Promise(r=>setTimeout(r,700));
     await b.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-mobile-evidence.png',animations:'disabled'});
   }
+  finishedAt=Date.now();
   console.log('PASS: two real Uno WASM browser UIs, native GrpcDc peer, create/resolve, offline PWA reload, durable IndexedDB draft isolation, reconnect synchronization, and Git-backed revision history.',bridge.counters);
 }catch(e){
   console.error('UI peer counters',bridge.counters,'page errors',errors);
@@ -163,7 +188,7 @@ try{
 }finally{
   if(recordDir&&recordings.length){
     await Promise.all(recordings.map(async r=>{await r.ctx.close();await r.video.saveAs(recordDir+'/'+r.name+'.webm');}));
-    await writeFile(recordDir+'/timing.json',JSON.stringify({readyAt,pages:recordings.map(({name,startedAt})=>({name,startedAt}))}));
+    await writeFile(recordDir+'/timing.json',JSON.stringify({readyAt,finishedAt,pages:recordings.map(({name,startedAt})=>({name,startedAt}))}));
   }
   await browser?.close();await tunnel?.close();await bridge.close();await new Promise(r=>server.close(r));await rm(journalDir,{recursive:true,force:true});
 }

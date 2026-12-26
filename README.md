@@ -73,7 +73,7 @@ docker cp punchpeer-demo:/artifacts/demo/. ./demo-artifacts
 docker rm punchpeer-demo
 ```
 
-The target records both actual Uno browser UIs during the same full E2E journey. FFmpeg trims startup and aligns the two recordings by their timestamps into one app-only silent H.264 MP4; the standalone screenshots are captured after the journey. The local recording passed and produced a 50.84-second 1414×900 video. Synthetic data only, no hosted demo; the MP4 is a review artifact, not checked into Git.
+The target records both actual Uno browser UIs during the same full E2E journey. FFmpeg trims startup and aligns the two recordings by their timestamps into one app-only silent H.264 MP4; the standalone screenshots are captured after the journey. The updated recording passed with the Git history and actual competing offline edit/explicit reconciliation, producing a 73.08-second 1414×900 app-only video. The Docker capture workflow also creates a 1478×1864 four-screen collage using the unchanged screenshots. The recording verifies the complete journey fits inside the 90-second limit; it does not silently truncate the ending. Synthetic data only, no hosted demo; media are private review artifacts, not checked into Git.
 
 ## Durable native reviewer: Git as the event log
 
