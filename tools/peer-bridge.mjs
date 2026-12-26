@@ -48,9 +48,15 @@ export async function startNativeBridge({advertiseIp, udpPort,repositoryPath,che
     ...(udpPort?{muxBind:{host:'0.0.0.0',port:udpPort}}:{}),
     onError:e=>console.error('[signaling]',e)
   });
-  return {handler,counters,async close(){
-    for(const socket of sockets)socket.destroy();
-    await handler.closePeers();
-    if(native.exitCode===null&&native.signalCode===null){const exited=new Promise(r=>native.once('exit',r));native.kill('SIGTERM');await exited;}
-  }};
+  async function stopNative(signal){
+    if(native.exitCode===null&&native.signalCode===null){const exited=new Promise(r=>native.once('exit',r));native.kill(signal);await exited;}
+  }
+  return {handler,counters,
+    // Internal local test seam: terminate only this synthetic spawned child, not a host process.
+    crashNativeForTest:()=>stopNative('SIGKILL'),
+    async close(){
+      for(const socket of sockets)socket.destroy();
+      await handler.closePeers();
+      await stopNative('SIGTERM');
+    }};
 }
