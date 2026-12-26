@@ -88,6 +88,8 @@ COPY tests/conflict-e2e.mjs ./
 RUN node conflict-e2e.mjs
 COPY tests/resilience-e2e.mjs ./
 RUN node resilience-e2e.mjs
+COPY tests/journal-scale-e2e.mjs ./
+RUN node journal-scale-e2e.mjs
 
 # Explicit opt-in HTTPS E2E. Building this image does not start a tunnel.
 # Run only with synthetic data; the per-run guard protects every HTTP request.
