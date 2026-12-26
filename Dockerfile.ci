@@ -114,3 +114,10 @@ FROM transport-test AS demo-capture
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY tests/capture-demo.mjs tests/capture-collage.mjs ./
 CMD ["node","capture-demo.mjs"]
+
+# Local, synthetic-only guard/worker regression. The generated CA is trusted
+# only in the disposable Chromium container. Run with --network none; no tunnel.
+FROM transport-test AS guard-local-test
+RUN apt-get update && apt-get install -y --no-install-recommends openssl libnss3-tools && rm -rf /var/lib/apt/lists/*
+COPY tests/guarded-worker-local.mjs ./
+CMD ["node", "guarded-worker-local.mjs"]
