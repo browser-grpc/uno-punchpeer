@@ -3,44 +3,54 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       Background="#10251F">
     <ScrollViewer>
-        <StackPanel MaxWidth="680" Padding="28" Spacing="16">
-            <TextBlock Text="PUNCHPEER" FontSize="14" FontWeight="SemiBold" Foreground="#A4E3BA" />
-            <TextBlock Text="Field findings" FontSize="36" FontWeight="Bold" Foreground="#F5F7E9" TextWrapping="Wrap"/>
-            <TextBlock Text="Capture, share, and close field issues together." Foreground="#D2DED4" TextWrapping="Wrap"/>
-            <Border Background="#1D3A30" CornerRadius="12" Padding="16">
-                <StackPanel Spacing="10">
+        <StackPanel MaxWidth="1240" Padding="22" Spacing="16">
+            <StackPanel Spacing="3">
+                <TextBlock Text="PUNCHPEER  /  FIELD REVIEW" FontSize="13" FontWeight="SemiBold" Foreground="#A4E3BA"/>
+                <TextBlock Text="Every finding counts." FontSize="32" FontWeight="Bold" Foreground="#F5F7E9" TextWrapping="Wrap"/>
+                <TextBlock Text="Capture evidence. Close the loop. Keep working offline." Foreground="#D2DED4" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Border Background="#1D3A30" CornerRadius="14" Padding="14">
+                <StackPanel Spacing="8">
                     <TextBlock x:Name="ConnectionText" Text="Offline • local drafts" Foreground="#BCE6C9" FontWeight="SemiBold" AutomationProperties.AutomationId="ConnectionStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button x:Name="ConnectButton" Content="Connect review peer" Click="Connect_Click"/>
-                        <Button x:Name="DisconnectButton" Content="Disconnect" IsEnabled="False" Click="Disconnect_Click"/>
+                        <Button x:Name="ConnectButton" Content="Connect review peer" Click="Connect_Click" CornerRadius="8"/>
+                        <Button x:Name="DisconnectButton" Content="Disconnect" IsEnabled="False" Click="Disconnect_Click" CornerRadius="8"/>
                     </StackPanel>
                     <TextBlock x:Name="OfflineText" Text="Preparing offline storage…" Foreground="#BCE6C9" AutomationProperties.AutomationId="OfflineStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
-                    <TextBlock Text="Data travels over WebRTC. Findings are stored locally when disconnected." Foreground="#D2DED4" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
-            <Border Background="#F5F7E9" CornerRadius="16" Padding="20">
-                <StackPanel Spacing="12">
-                    <TextBlock Text="New finding" FontSize="22" FontWeight="SemiBold" Foreground="#10251F"/>
-                    <TextBox x:Name="TitleInput" AutomationProperties.AutomationId="FindingTitle" Header="What needs attention?" PlaceholderText="e.g. Loose handrail" MaxLength="256"/>
-                    <TextBox x:Name="LocationInput" AutomationProperties.AutomationId="FindingLocation" Header="Where?" PlaceholderText="e.g. Level 2 stairwell" MaxLength="256"/>
-                    <StackPanel Spacing="8">
-                        <Button x:Name="PhotoButton" Content="Add photo" Click="Photo_Click"/>
-                        <TextBlock x:Name="PhotoStatus" Text="Optional optimized evidence photo" TextWrapping="Wrap"/>
-                        <Viewbox x:Name="DraftPhotoView" MaxWidth="380" MaxHeight="285" Stretch="Uniform" Visibility="Collapsed">
-                            <Grid x:Name="DraftPhotoGrid" Width="320" Height="240" PointerPressed="DraftPhoto_PointerPressed" Background="#10251F">
-                                <Image x:Name="DraftPhoto" Stretch="Fill" AutomationProperties.Name="Finding photo preview"/>
-                                <Canvas x:Name="DraftMarkers" IsHitTestVisible="False"/>
-                            </Grid>
-                        </Viewbox>
-                        <Button x:Name="MarkCenterButton" Content="Mark center" Click="MarkCenter_Click" Visibility="Collapsed"/>
-                        <Button x:Name="RemovePhotoButton" Content="Remove photo" Click="RemovePhoto_Click" Visibility="Collapsed"/>
+            <Grid x:Name="Workspace" SizeChanged="Workspace_SizeChanged" RowSpacing="16">
+                <Grid.ColumnDefinitions><ColumnDefinition x:Name="FormColumn" Width="*"/><ColumnDefinition x:Name="ListColumn" Width="0"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border x:Name="FormCard" Grid.Row="0" Grid.Column="0" Background="#F5F7E9" CornerRadius="16" Padding="18" VerticalAlignment="Top">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="New finding" FontSize="23" FontWeight="SemiBold" Foreground="#10251F"/>
+                        <TextBlock Text="Record the issue and mark the exact spot." FontSize="14" Foreground="#415C50" TextWrapping="Wrap"/>
+                        <TextBox x:Name="TitleInput" AutomationProperties.AutomationId="FindingTitle" Header="What needs attention?" PlaceholderText="e.g. Loose handrail" MaxLength="256"/>
+                        <TextBox x:Name="LocationInput" AutomationProperties.AutomationId="FindingLocation" Header="Where?" PlaceholderText="e.g. Level 2 stairwell" MaxLength="256"/>
+                        <StackPanel Spacing="8">
+                            <Button x:Name="PhotoButton" Content="Add photo" Click="Photo_Click" Background="#DDEBE0" Foreground="#10251F" CornerRadius="8" HorizontalAlignment="Stretch"/>
+                            <TextBlock x:Name="PhotoStatus" Text="Optional optimized evidence photo" FontSize="13" Foreground="#415C50" TextWrapping="Wrap"/>
+                            <Viewbox x:Name="DraftPhotoView" MaxWidth="380" MaxHeight="285" Stretch="Uniform" Visibility="Collapsed">
+                                <Grid x:Name="DraftPhotoGrid" Width="320" Height="240" PointerPressed="DraftPhoto_PointerPressed" Background="#10251F">
+                                    <Image x:Name="DraftPhoto" Stretch="Fill" AutomationProperties.Name="Finding photo preview"/>
+                                    <Canvas x:Name="DraftMarkers" IsHitTestVisible="False"/>
+                                </Grid>
+                            </Viewbox>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button x:Name="MarkCenterButton" Content="Mark center" Click="MarkCenter_Click" Visibility="Collapsed" CornerRadius="8"/>
+                                <Button x:Name="RemovePhotoButton" Content="Remove photo" Click="RemovePhoto_Click" Visibility="Collapsed" CornerRadius="8"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <Button AutomationProperties.AutomationId="AddFinding" Content="Add finding" Click="AddFinding_Click" Background="#1D6A4A" Foreground="White" MinHeight="44" FontWeight="SemiBold" CornerRadius="8" HorizontalAlignment="Stretch"/>
                     </StackPanel>
-                    <Button AutomationProperties.AutomationId="AddFinding" Content="Add finding" Click="AddFinding_Click" HorizontalAlignment="Stretch"/>
+                </Border>
+                <StackPanel x:Name="ListPanel" Grid.Row="1" Grid.Column="0" Spacing="12">
+                    <TextBlock Text="Punch list" Foreground="#F5F7E9" FontSize="25" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="SummaryText" Text="No findings yet" Foreground="#D2DED4" AutomationProperties.AutomationId="Summary" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="FindingsList" Spacing="12"/>
                 </StackPanel>
-            </Border>
-            <TextBlock Text="Punch list" Foreground="#F5F7E9" FontSize="22" FontWeight="SemiBold"/>
-            <TextBlock x:Name="SummaryText" Text="No findings yet" Foreground="#D2DED4" AutomationProperties.AutomationId="Summary"/>
-            <StackPanel x:Name="FindingsList" Spacing="10"/>
+            </Grid>
         </StackPanel>
     </ScrollViewer>
 </Page>

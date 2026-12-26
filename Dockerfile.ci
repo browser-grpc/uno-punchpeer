@@ -81,4 +81,4 @@ RUN ln -s /app/generated generated \
  && ln -s /app/node_modules/grpc-dc node_modules/grpc-dc \
  && node peer-e2e.mjs
 COPY tests/ui-peer-e2e.mjs .
-RUN node ui-peer-e2e.mjs
+RUN mkdir -p /artifacts && PUNCHPEER_ARTIFACTS=/artifacts node ui-peer-e2e.mjs

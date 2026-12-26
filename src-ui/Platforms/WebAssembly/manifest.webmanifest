@@ -1,0 +1,10 @@
+{
+  "background_color": "#10251F",
+  "description": "Local-first field inspections and peer review",
+  "display": "standalone",
+  "name": "PunchPeer – Field Review",
+  "short_name": "PunchPeer",
+  "start_url": "/",
+  "theme_color": "#10251F",
+  "scope": "/"
+}

@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
 import { startSite } from '../tools/serve.mjs';
 import { startNativeBridge } from '../tools/peer-bridge.mjs';
 const bridge=await startNativeBridge();
@@ -15,8 +16,8 @@ async function enabled(page,name){
   throw Error('Button did not become enabled: '+name);
 }
 async function open(mobile=false){
-  const ctx=await browser.newContext();
-  const page=await ctx.newPage({viewport:mobile?{width:390,height:844}:{width:1024,height:900}});
+  const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1024,height:900}});
+  const page=await ctx.newPage();
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url,{waitUntil:'domcontentloaded'});
   const enable=page.locator('#uno-enable-accessibility');
@@ -38,6 +39,10 @@ async function add(page,title,location){
 try{
   const a=await open(),b=await open(true);
   await connectPage(a.page);await connectPage(b.page);
+  const formA=await text(a.page,'New finding').boundingBox(), listA=await text(a.page,'Punch list').boundingBox();
+  const formB=await text(b.page,'New finding').boundingBox(), listB=await text(b.page,'Punch list').boundingBox();
+  assert(formA&&listA&&listA.x>formA.x,'desktop must use side-by-side form and list');
+  assert(formB&&listB&&listB.y>formB.y,'phone must stack form and list');
   // A real PNG is chosen through the browser file picker. Synthetic fixture only.
   const png=await a.page.evaluate(()=>{
     const canvas=document.createElement('canvas');canvas.width=320;canvas.height=240;
@@ -51,7 +56,11 @@ try{
   const chooser=await chooserPromise;
   await chooser.setFiles({name:'synthetic-site.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await button(a.page,'Mark center').waitFor({timeout:15000});
-  await button(a.page,'Mark center').press('Enter');
+  // Pointer interaction on the actual Skia canvas, using the accessible image's bounds.
+  const preview=await a.page.getByRole('img',{name:'Finding photo preview'}).boundingBox();
+  assert(preview&&preview.width>0&&preview.height>0,'photo preview bounds');
+  await a.page.mouse.click(preview.x+preview.width*0.7,preview.y+preview.height*0.55);
+  await a.page.getByRole('group',{name:'Photo ready • defect marked',exact:true}).waitFor({state:'attached',timeout:15000});
   await add(a.page,'Loose handrail','Level 2');
   await text(b.page,'Loose handrail').waitFor({state:'attached',timeout:20000});
   await text(b.page,'Photo evidence • marked defect').waitFor({state:'attached',timeout:20000});
@@ -81,6 +90,13 @@ try{
   assert.equal(bridge.counters.dataChannels,3,'two initial peer channels plus one reconnect');
   assert(bridge.counters.incomingFrames>0&&bridge.counters.outgoingFrames>0);
   assert.deepEqual(errors,[]);
+  if(process.env.PUNCHPEER_ARTIFACTS){
+    await mkdir(process.env.PUNCHPEER_ARTIFACTS,{recursive:true});
+    await a.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-desktop.png',animations:'disabled'});
+    await b.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-mobile.png',animations:'disabled'});
+    await b.page.mouse.move(190,700);await b.page.mouse.wheel(0,550);
+    await b.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-mobile-evidence.png',animations:'disabled'});
+  }
   console.log('PASS: two real Uno WASM browser UIs, native GrpcDc peer, create/resolve, offline PWA reload, durable IndexedDB draft isolation and reconnect synchronization.',bridge.counters);
 }catch(e){
   console.error('UI peer counters',bridge.counters,'page errors',errors);

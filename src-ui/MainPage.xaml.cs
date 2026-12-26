@@ -29,6 +29,15 @@ public sealed partial class MainPage : Page
         Loaded += async (_, _) => await EnsureInitializedAsync();
         Unloaded += (_, _) => { _timer.Stop(); Disconnect(); };
     }
+    private void Workspace_SizeChanged(object sender,SizeChangedEventArgs args)
+    {
+        bool wide=args.NewSize.Width>=800;
+        FormColumn.Width=wide?new GridLength(400):new GridLength(1,GridUnitType.Star);
+        ListColumn.Width=wide?new GridLength(1,GridUnitType.Star):new GridLength(0);
+        Workspace.ColumnSpacing=wide?24:0;
+        Grid.SetRow(ListPanel,wide?0:1);
+        Grid.SetColumn(ListPanel,wide?1:0);
+    }
     private static void SetStatus(TextBlock control,string value)
     {
         control.Text=value;
@@ -246,7 +255,7 @@ public sealed partial class MainPage : Page
         if(signature==_rendered)return;
         _rendered=signature;
         FindingsList.Children.Clear();
-        SummaryText.Text=$"{list.Count} findings • {list.Count(x=>!x.Resolved)} open • {list.Count(x=>x.Pending)} pending";
+        SetStatus(SummaryText,$"{list.Count} findings • {list.Count(x=>!x.Resolved)} open • {list.Count(x=>x.Pending)} pending");
         foreach (var item in list)
         {
             var contents = new StackPanel { Spacing=8 };
@@ -266,7 +275,7 @@ public sealed partial class MainPage : Page
                 _=ShowEvidenceAsync(image,item.Photo,evidenceLabel,item.Marked);
             }
             contents.Children.Add(new TextBlock { Text=item.Pending?"Awaiting sync":"Synced",FontSize=12,Foreground=new SolidColorBrush(Colors.DarkSlateGray) });
-            var toggle = new Button { Content=item.Resolved?"Reopen":"Resolve",Tag=item.Id };
+            var toggle = new Button { Content=item.Resolved?"Reopen":"Resolve",Tag=item.Id,CornerRadius=new CornerRadius(8),MinHeight=38,Background=new SolidColorBrush(item.Resolved?Colors.Gainsboro:Colors.DarkGreen),Foreground=new SolidColorBrush(item.Resolved?Colors.DarkSlateGray:Colors.White) };
             toggle.Click += async (_,_) =>
             {
                 if(!_findings.TryGetValue(item.Id,out var current))return;
