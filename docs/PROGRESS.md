@@ -1,0 +1,25 @@
+# PunchPeer development evidence
+
+All milestones below were verified with local Docker builds on 2026-12-26 (Linux ARM64 containers on a Mac). No GitHub Actions workflow is configured.
+
+| Milestone | Evidence |
+|---|---|
+| Public repo and Apache-2.0 license | [Initialization](https://github.com/browser-grpc/uno-punchpeer/commit/79e62e2eb866ed11ee3becd6dd1fbc984907c35c), [license](https://github.com/browser-grpc/uno-punchpeer/commit/1d0049df9979899ed4f79260458b0144f365e8e2) |
+| Docker-only build, published GrpcDc 0.58.1 NuGet package, Uno WASM UI | [Baseline](https://github.com/browser-grpc/uno-punchpeer/commit/ba08f2b093ee6bf7b9079bcec5d0120dfff7782b) |
+| Local Chromium Playwright UI test | [Green test and rationale](https://github.com/browser-grpc/uno-punchpeer/commit/e0d1f19923f5711373701b3b7db6b924ff52f782) |
+| Real WebRTC to native GrpcDc reviewer | [Transport E2E](https://github.com/browser-grpc/uno-punchpeer/commit/79e55bbcadf8b0357e25ea34bdb7c76c68af55a7) |
+| Integrated Uno UI, offline reload and IndexedDB recovery | [Offline PWA E2E](https://github.com/browser-grpc/uno-punchpeer/commit/2c4e98b4ed316dbc20b2377a00bf417abcabeb19) |
+
+## Uno MCP usage
+
+The Dockerized `uno-docs-tool` successfully called the official Uno documentation MCP (server `uno-docs-mcp`, version 1.5.1, tool `uno_platform_docs_search`) for accessibility and UI-testing guidance. We used the documented Skia accessibility overlay to drive the real Uno UI using Playwright keyboard actions. The actual first test timed out because accessibility is opt-in, then pointer actions were intercepted by the canvas; corrected semantic keyboard tests pass. The published Uno PWA service worker caches the app shell and JavaScript bridge; IndexedDB separately holds the browser findings and outbox.
+
+## Scope and next gates
+
+- Real local browser-to-native WebRTC verified; the browser uses the matching published JS runtime and generated stubs, while the review peer dispatches through GrpcDc NuGet. The current prototype's native review peer is in-memory. It is not a production deployment or a claim of arbitrary Internet reachability.
+- Offline reload and reconnect verified with isolated Chromium browser contexts and synthetic data. Physical iPhone/iPad and remote UDP/TURN coverage are not yet established.
+- Photo evidence/defect annotation and responsive visual polish are in active development. No unverified result is marked green.
+
+## UNO TANK
+
+[Official rules](https://platform.uno/blog/uno-tank-5000-usd-in-prizes-and-topped-up-ai-credits-to-build-your-dream-app/). First-screen evidence, collage, 90-second app-only video and progress check-ins are preparation milestones. The suggested latest start date is January 15, 2027; final submission is due January 20, 2027 at 10:59 PM Central. No submission or approval is implied by this project record.
