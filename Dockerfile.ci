@@ -25,36 +25,60 @@ RUN case "$(uname -m)" in aarch64) arch=arm64;; x86_64) arch=x64;; *) exit 1;; e
     && dotnet publish peer/Peer.csproj -c Release --self-contained true -r linux-$arch -o /native \
     && cp /tmp/punch.desc /native/punch.desc
 
+FROM node:22-bookworm-slim AS browser-tools
+WORKDIR /browser
+COPY browser/package.json .
+RUN npm install --ignore-scripts \
+ && apt-get update && apt-get install -y --no-install-recommends protobuf-compiler \
+ && rm -rf /var/lib/apt/lists/*
+COPY contracts/ ./contracts/
+RUN mkdir -p generated \
+ && protoc --plugin=protoc-gen-grpc-dc-js=/browser/node_modules/.bin/protoc-gen-grpc-dc-js --grpc-dc-js_out=generated -I contracts contracts/punch.proto
+COPY browser/peer-client.mjs .
+RUN npx esbuild peer-client.mjs --bundle --format=esm --outfile=/browser/punchpeer-bridge.mjs
+
 FROM tools AS build
 WORKDIR /src
 RUN dotnet new unoapp -preset blank -platforms wasm -o PunchPeer
-COPY src-ui/ /src/PunchPeer/PunchPeer/
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python-is-python3 && rm -rf /var/lib/apt/lists/*
 RUN cd /src/PunchPeer/PunchPeer && dotnet workload install wasm-tools --version 10.0.405.2
-RUN cd /src/PunchPeer/PunchPeer && dotnet publish -c Release -f net10.0-browserwasm -o /out
+COPY src-ui/ /src/PunchPeer/PunchPeer/
+# Include the bridge as a static web asset before publish, so Uno's own PWA service worker can pre-cache it.
+COPY --from=browser-tools /browser/punchpeer-bridge.mjs /src/PunchPeer/PunchPeer/Platforms/WebAssembly/wwwroot/punchpeer-bridge.mjs
+RUN cd /src/PunchPeer/PunchPeer && dotnet publish -c Release -f net10.0-browserwasm -p:AllowUnsafeBlocks=true -o /out
 
 FROM node:22-bookworm-slim AS run
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends libicu72 libssl3 && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/wwwroot/ /site/
-COPY tools/serve.mjs /app/tools/
-EXPOSE 8080
-CMD ["node","tools/serve.mjs"]
+COPY --from=browser-tools /browser/node_modules /app/node_modules
+COPY --from=browser-tools /browser/generated /app/generated
+COPY --from=native-peer /native/ /native/
+COPY tools/serve.mjs tools/peer-bridge.mjs tools/run-peer.mjs /app/tools/
+RUN test -f /site/punchpeer-bridge.mjs && test -f /site/service-worker.js && test -f /site/manifest.webmanifest
+EXPOSE 8080 40000/udp
+CMD ["node","tools/run-peer.mjs"]
 
-FROM run AS test
+FROM node:22-bookworm-slim AS playwright-tools
 WORKDIR /app/tests
 COPY tests/package.json .
 RUN npm install --ignore-scripts && npx playwright install --with-deps chromium
+
+FROM playwright-tools AS test
+WORKDIR /app/tests
+COPY --from=run /site/ /site/
+COPY --from=run /native/ /native/
+COPY --from=run /app/tools/ /app/tools/
+COPY --from=run /app/node_modules/ /app/node_modules/
+COPY --from=run /app/generated/ /app/generated/
 COPY tests/smoke.mjs .
 RUN node smoke.mjs
 
 FROM test AS transport-test
 WORKDIR /app/tests
-COPY contracts/ /app/tests/contracts/
-COPY --from=native-peer /native/ /native/
-RUN npm install --ignore-scripts --save-exact grpc-dc@0.58.1 \
- && apt-get update && apt-get install -y --no-install-recommends protobuf-compiler \
- && rm -rf /var/lib/apt/lists/* \
- && mkdir -p generated \
- && protoc --plugin=protoc-gen-grpc-dc-js=/app/tests/node_modules/.bin/protoc-gen-grpc-dc-js --grpc-dc-js_out=generated -I contracts contracts/punch.proto
 COPY tests/peer-e2e.mjs .
-RUN node peer-e2e.mjs
+RUN ln -s /app/generated generated \
+ && ln -s /app/node_modules/grpc-dc node_modules/grpc-dc \
+ && node peer-e2e.mjs
+COPY tests/ui-peer-e2e.mjs .
+RUN node ui-peer-e2e.mjs

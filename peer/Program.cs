@@ -42,7 +42,12 @@ sealed class Findings : Dynamic.IDynamicHandler
         var accepted = _findings.AddOrUpdate(id, incoming, (_, old) => incoming.Revision > old.Revision ? incoming : old);
         return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, accepted.Revision);
     }
-    public void ServerStream(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.GenericMessage req, Dynamic.SendFn send) => throw new NotSupportedException();
+    public void ServerStream(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.GenericMessage req, Dynamic.SendFn send)
+    {
+        if (method.Name != "List") throw new NotSupportedException();
+        foreach (var f in _findings.Values.OrderBy(f => f.Id, StringComparer.Ordinal))
+            send(new Dynamic.GenericMessage(method.Output).Set(1, f.Id).Set(2, f.Title).Set(3, f.Location).Set(4, f.Status).Set(5, f.Revision));
+    }
     public Dynamic.GenericMessage ClientStream(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.RecvFn recv) => throw new NotSupportedException();
     public void Bidi(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.RecvFn recv, Dynamic.SendFn send) => throw new NotSupportedException();
 }

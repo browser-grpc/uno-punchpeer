@@ -3,9 +3,10 @@ import { readFile, stat } from 'node:fs/promises';
 import { resolve, relative, extname, sep } from 'node:path';
 const root = resolve(process.env.SITE_ROOT || '/site');
 const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.wasm':'application/wasm','.json':'application/json','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.map':'application/json'};
-export function startSite(port=Number(process.env.PORT || 8080),host=process.env.HOST || '0.0.0.0') {
+export function startSite(port=Number(process.env.PORT || 8080),host=process.env.HOST || '0.0.0.0', signal=null) {
   const server = createServer(async(req,res)=>{
     try {
+      if (signal && await signal(req,res)) return;
       if (!['GET','HEAD'].includes(req.method)) {res.writeHead(405);return res.end();}
       const pathname = decodeURIComponent(new URL(req.url,'http://localhost').pathname);
       let path = resolve(root, '.'+pathname);

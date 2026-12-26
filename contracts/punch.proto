@@ -9,7 +9,9 @@ message Finding {
 }
 message Ack { string id = 1; uint64 revision = 2; }
 message GetFinding { string id = 1; }
+message ListFindings {}
 service PunchPeer {
   rpc Upsert(Finding) returns (Ack);
   rpc Get(GetFinding) returns (Finding);
+  rpc List(ListFindings) returns (stream Finding);
 }

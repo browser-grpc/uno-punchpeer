@@ -3,22 +3,32 @@
       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
       Background="#10251F">
     <ScrollViewer>
-        <StackPanel MaxWidth="660" Padding="28" Spacing="18">
+        <StackPanel MaxWidth="680" Padding="28" Spacing="16">
             <TextBlock Text="PUNCHPEER" FontSize="14" FontWeight="SemiBold" Foreground="#A4E3BA" />
             <TextBlock Text="Field findings" FontSize="36" FontWeight="Bold" Foreground="#F5F7E9" TextWrapping="Wrap"/>
-            <TextBlock Text="Capture issues, track fixes, and share with a peer." Foreground="#D2DED4" TextWrapping="Wrap"/>
+            <TextBlock Text="Capture, share, and close field issues together." Foreground="#D2DED4" TextWrapping="Wrap"/>
+            <Border Background="#1D3A30" CornerRadius="12" Padding="16">
+                <StackPanel Spacing="10">
+                    <TextBlock x:Name="ConnectionText" Text="Offline • local drafts" Foreground="#BCE6C9" FontWeight="SemiBold" AutomationProperties.AutomationId="ConnectionStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button x:Name="ConnectButton" Content="Connect review peer" Click="Connect_Click"/>
+                        <Button x:Name="DisconnectButton" Content="Disconnect" IsEnabled="False" Click="Disconnect_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="OfflineText" Text="Preparing offline storage…" Foreground="#BCE6C9" AutomationProperties.AutomationId="OfflineStatus" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"/>
+                    <TextBlock Text="Data travels over WebRTC. Findings are stored locally when disconnected." Foreground="#D2DED4" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
             <Border Background="#F5F7E9" CornerRadius="16" Padding="20">
                 <StackPanel Spacing="12">
                     <TextBlock Text="New finding" FontSize="22" FontWeight="SemiBold" Foreground="#10251F"/>
-                    <TextBox x:Name="TitleInput" AutomationProperties.AutomationId="FindingTitle" Header="What needs attention?" PlaceholderText="e.g. Loose handrail"/>
-                    <TextBox x:Name="LocationInput" AutomationProperties.AutomationId="FindingLocation" Header="Where?" PlaceholderText="e.g. Level 2 stairwell"/>
+                    <TextBox x:Name="TitleInput" AutomationProperties.AutomationId="FindingTitle" Header="What needs attention?" PlaceholderText="e.g. Loose handrail" MaxLength="256"/>
+                    <TextBox x:Name="LocationInput" AutomationProperties.AutomationId="FindingLocation" Header="Where?" PlaceholderText="e.g. Level 2 stairwell" MaxLength="256"/>
                     <Button AutomationProperties.AutomationId="AddFinding" Content="Add finding" Click="AddFinding_Click" HorizontalAlignment="Stretch"/>
                 </StackPanel>
             </Border>
-            <TextBlock Text="Local punch list" Foreground="#F5F7E9" FontSize="22" FontWeight="SemiBold"/>
+            <TextBlock Text="Punch list" Foreground="#F5F7E9" FontSize="22" FontWeight="SemiBold"/>
             <TextBlock x:Name="SummaryText" Text="No findings yet" Foreground="#D2DED4" AutomationProperties.AutomationId="Summary"/>
             <StackPanel x:Name="FindingsList" Spacing="10"/>
-            <TextBlock Text="Local prototype • peer connection pending" Foreground="#A4E3BA" TextWrapping="Wrap"/>
         </StackPanel>
     </ScrollViewer>
 </Page>
