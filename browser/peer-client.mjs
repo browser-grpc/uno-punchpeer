@@ -72,7 +72,20 @@ export async function prepareOffline(){
       navigator.serviceWorker.addEventListener('controllerchange',()=>{clearTimeout(timer);resolve();},{once:true});
     });
   }
-  return 'Offline ready';
+  // Activation guarantees the boot cache only. Uno pre-caches remaining
+  // static assets in the background (including font data and our bridge).
+  // Verify the actual required assets before telling an inspector to go offline.
+  const {config}=await import(new URL('/uno-config.js',location.href).href);
+  const required=[...new Set(['/','/index.html','/uno-config.js','/punchpeer-bridge.mjs','/manifest.webmanifest',
+    ...config.offline_files.filter(path=>/\.(?:js|mjs|css|ttf|woff2?|svg|png)$/i.test(path))])];
+  navigator.serviceWorker.controller.postMessage('uno-precache');
+  const deadline=Date.now()+120000;
+  while(Date.now()<deadline){
+    const entries=await Promise.all(required.map(path=>caches.match(path,{ignoreSearch:true})));
+    if(entries.every(response=>response?.ok))return 'Offline ready';
+    await new Promise(resolve=>setTimeout(resolve,400));
+  }
+  throw Error('Offline app assets are still incomplete');
 }
 
 

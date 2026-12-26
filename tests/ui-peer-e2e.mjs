@@ -88,8 +88,8 @@ try{
   await text(b.page,'Photo evidence • marked defect').waitFor({state:'attached',timeout:20000});
   await button(b.page,'Resolve').press('Enter');
   await text(a.page,'Level 2 • Resolved').waitFor({state:'attached',timeout:20000});
-  await b.page.waitForFunction(()=>!!navigator.serviceWorker.controller,null,{timeout:120000});
-  await b.page.waitForFunction(async()=>!!(await caches.match('/punchpeer-bridge.mjs')),null,{timeout:120000});
+  await b.page.getByRole('group',{name:'Offline ready',exact:true}).waitFor({state:'attached',timeout:120000});
+  await b.page.waitForFunction(async()=>{const {config}=await import('/uno-config.js');const fonts=config.offline_files.filter(path=>/\.(ttf|woff2?)$/i.test(path));return fonts.length>0 && (await Promise.all(fonts.map(path=>caches.match(path,{ignoreSearch:true})))).every(response=>response?.ok);},null,{timeout:120000});
   await button(b.page,'Disconnect').press('Enter');
   await enabled(b.page,'Connect review peer');
   // Go genuinely offline, reload the cached application, and create a durable draft.

@@ -23,3 +23,7 @@ The Dockerized `uno-docs-tool` successfully called the official Uno documentatio
 ## UNO TANK
 
 [Official rules](https://platform.uno/blog/uno-tank-5000-usd-in-prizes-and-topped-up-ai-credits-to-build-your-dream-app/). First-screen evidence, collage, 90-second app-only video and progress check-ins are preparation milestones. The suggested latest start date is January 15, 2027; final submission is due January 20, 2027 at 10:59 PM Central. No submission or approval is implied by this project record.
+
+## Cache readiness and precise defect location
+
+The verified rendering test locates the synthetic photo in the actual Skia canvas, then checks stored normalized coordinates (758, 630 for target 760, 630). Uno's accessibility bounds lagged the actual image after layout changes; using the rendered pixels avoids that false assertion. `Offline ready` now waits for static assets, including fonts, after service-worker activation. A complete rebuild passed (native peer, UI smoke, actual transport and full two-browser offline gate; 3 channels, 60/58 frame directions).

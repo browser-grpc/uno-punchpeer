@@ -46,3 +46,7 @@ The protobuf contract in `contracts/punch.proto` defines findings and revision a
 Apache-2.0, matching [grpc-dc](https://github.com/browser-grpc/grpc-over-datachannels).
 
 See [development evidence](docs/PROGRESS.md) for dated verification and remaining scope.
+
+## Offline readiness and demo
+
+The app now checks the actual Uno static cache, including fonts, bridge and manifest, before reporting `Offline ready`. The strengthened CI verifies cached fonts and normalized persisted marker coordinates (758, 630 versus target 760, 630). Full local suite passed: three WebRTC channels, 60 inbound and 58 outbound frames in the two-UI gate. See [90-second demo plan](docs/DEMO.md).
