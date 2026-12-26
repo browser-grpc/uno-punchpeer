@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { startSite } from '../tools/serve.mjs';
 import { startNativeBridge } from '../tools/peer-bridge.mjs';
+import { guardedHandler, startQuickTunnel, verifyGuard } from './quick-tunnel.mjs';
+verifyGuard();
 const bridge=await startNativeBridge();
-const server=await startSite(0,'127.0.0.1',bridge.handler);
-const browser=await chromium.launch({headless:true});
-const url=`http://127.0.0.1:${server.address().port}/`;
+const guard=process.env.PUNCHPEER_QUICK_TUNNEL==='1'?guardedHandler(bridge.handler):null;
+const server=await startSite(0,'127.0.0.1',guard?.handler??bridge.handler);
+let url=`http://127.0.0.1:${server.address().port}/`, tunnel, browser;
 const errors=[];
 const button=(page,name)=>page.getByRole('button',{name,exact:true});
 const text=(page,value)=>page.getByText(value,{exact:true});
@@ -17,6 +19,7 @@ async function enabled(page,name){
 }
 async function open(mobile=false){
   const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1024,height:900}});
+  if(guard)await ctx.addCookies([{name:guard.cookieName,value:guard.token,url,secure:true,httpOnly:true,sameSite:'Lax'}]);
   const page=await ctx.newPage();
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url,{waitUntil:'domcontentloaded'});
@@ -37,6 +40,8 @@ async function add(page,title,location){
   await text(page,title).waitFor({state:'attached',timeout:15000});
 }
 try{
+  if(guard){tunnel=await startQuickTunnel(server.address().port,guard);url=tunnel.origin+'/';}
+  browser=await chromium.launch({headless:true});
   const a=await open(),b=await open(true);
   await connectPage(a.page);await connectPage(b.page);
   const formA=await text(a.page,'New finding').boundingBox(), listA=await text(a.page,'Punch list').boundingBox();
@@ -122,6 +127,6 @@ try{
   console.log('PASS: two real Uno WASM browser UIs, native GrpcDc peer, create/resolve, offline PWA reload, durable IndexedDB draft isolation and reconnect synchronization.',bridge.counters);
 }catch(e){
   console.error('UI peer counters',bridge.counters,'page errors',errors);
-  for(const page of browser.contexts().flatMap(c=>c.pages()))console.error((await page.locator('body').ariaSnapshot()).slice(0,7000));
+  for(const page of (browser?.contexts()??[]).flatMap(c=>c.pages()))console.error((await page.locator('body').ariaSnapshot()).slice(0,7000));
   throw e;
-}finally{await browser.close();await bridge.close();await new Promise(r=>server.close(r));}
+}finally{await browser?.close();await tunnel?.close();await bridge.close();await new Promise(r=>server.close(r));}

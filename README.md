@@ -50,3 +50,15 @@ See [development evidence](docs/PROGRESS.md) for dated verification and remainin
 ## Offline readiness and demo
 
 The app now checks the actual Uno static cache, including fonts, bridge and manifest, before reporting `Offline ready`. The strengthened CI verifies cached fonts and normalized persisted marker coordinates (758, 630 versus target 760, 630). Full local suite passed: three WebRTC channels, 60 inbound and 58 outbound frames in the two-UI gate. See [90-second demo plan](docs/DEMO.md).
+
+## Optional guarded HTTPS E2E
+
+The separate `tunnel-test` image is opt-in and does not launch a tunnel during any build. It uses Cloudflare's official `cloudflared` 2026.12.1 image. In the runtime test, a fresh random access cookie gates all HTTP requests (including signaling and app assets); the test validates rejection of unauthenticated HTTP and uses only a new synthetic workspace. The tunnel process is stopped in cleanup. Never use this target for real findings or credentials.
+
+```sh
+docker build -f Dockerfile.ci --target tunnel-test -t punchpeer:tunnel-ci .
+# Explicitly starts a temporary publicly routed, access-guarded HTTPS origin:
+docker run --rm punchpeer:tunnel-ci
+```
+
+The image build and unchanged isolated transport suite passed locally, including access-guard predicate checks. The public HTTPS runtime has not yet been exercised. Cloudflare transports HTTP/signaling, not browser WebRTC UDP; both test browsers and peer are in the same container. This is not a remote-ICE/TURN proof. See [Cloudflare Quick Tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).

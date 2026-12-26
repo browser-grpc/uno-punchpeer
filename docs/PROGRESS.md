@@ -27,3 +27,7 @@ The Dockerized `uno-docs-tool` successfully called the official Uno documentatio
 ## Cache readiness and precise defect location
 
 The verified rendering test locates the synthetic photo in the actual Skia canvas, then checks stored normalized coordinates (758, 630 for target 760, 630). Uno's accessibility bounds lagged the actual image after layout changes; using the rendered pixels avoids that false assertion. `Offline ready` now waits for static assets, including fonts, after service-worker activation. A complete rebuild passed (native peer, UI smoke, actual transport and full two-browser offline gate; 3 channels, 60/58 frame directions).
+
+## Opt-in HTTPS E2E preparation
+
+The local `tunnel-test` image built successfully with cloudflared 2026.12.1, full normal transport CI and access-guard predicate tests. The runtime starts a temporary cookie-guarded HTTPS tunnel only when explicitly run, with synthetic records. Public HTTPS E2E itself remains unverified; no public tunnel was launched as part of this build.

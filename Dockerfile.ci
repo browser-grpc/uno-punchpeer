@@ -80,5 +80,14 @@ COPY tests/peer-e2e.mjs .
 RUN ln -s /app/generated generated \
  && ln -s /app/node_modules/grpc-dc node_modules/grpc-dc \
  && node peer-e2e.mjs
-COPY tests/ui-peer-e2e.mjs .
+COPY tests/ui-peer-e2e.mjs tests/quick-tunnel.mjs ./
 RUN mkdir -p /artifacts && PUNCHPEER_ARTIFACTS=/artifacts node ui-peer-e2e.mjs
+
+# Explicit opt-in HTTPS E2E. Building this image does not start a tunnel.
+# Run only with synthetic data; the per-run guard protects every HTTP request.
+FROM cloudflare/cloudflared:2026.12.1 AS cloudflared-tool
+FROM transport-test AS tunnel-test
+COPY --from=cloudflared-tool /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+RUN cloudflared --version
+ENV PUNCHPEER_QUICK_TUNNEL=1
+CMD ["node","ui-peer-e2e.mjs"]
