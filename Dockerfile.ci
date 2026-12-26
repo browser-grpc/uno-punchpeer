@@ -88,7 +88,10 @@ RUN mkdir -p /artifacts && PUNCHPEER_ARTIFACTS=/artifacts node ui-peer-e2e.mjs
 FROM cloudflare/cloudflared:2026.12.1 AS cloudflared-tool
 FROM transport-test AS tunnel-test
 COPY --from=cloudflared-tool /usr/local/bin/cloudflared /usr/local/bin/cloudflared
-RUN cloudflared --version
+# Preserve TLS verification with the trust store shipped by the same pinned
+# official image as the Go binary, rather than downloading extra packages.
+COPY --from=cloudflared-tool /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN test -s /etc/ssl/certs/ca-certificates.crt && cloudflared --version
 ENV PUNCHPEER_QUICK_TUNNEL=1
 CMD ["node","ui-peer-e2e.mjs"]
 

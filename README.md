@@ -61,7 +61,7 @@ docker build -f Dockerfile.ci --target tunnel-test -t punchpeer:tunnel-ci .
 docker run --rm punchpeer:tunnel-ci
 ```
 
-The image build and unchanged isolated transport suite passed locally, including access-guard predicate checks. The public HTTPS runtime has not yet been exercised. Cloudflare transports HTTP/signaling, not browser WebRTC UDP; both test browsers and peer are in the same container. This is not a remote-ICE/TURN proof. See [Cloudflare Quick Tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+The image build and unchanged isolated transport suite passed locally, including access-guard predicate checks. The guarded public HTTPS runtime has been exercised: unauthenticated access rejected and authenticated access permitted through the temporary TLS origin. Full browser E2E is still being verified; the first cold WASM load exceeded Playwright's default navigation timeout. TLS verification stays enabled with the CA bundle from the pinned official cloudflared image. Cloudflare transports HTTP/signaling, not browser WebRTC UDP; both test browsers and peer are in the same container. This is not a remote-ICE/TURN proof. See [Cloudflare Quick Tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
 ## Reproducible private demo capture
 

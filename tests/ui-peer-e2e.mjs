@@ -29,9 +29,10 @@ async function open(mobile=false){
   const page=await ctx.newPage();
   if(recordDir)recordings.push({ctx,video:page.video(),name:mobile?'phone':'desktop',startedAt});
   page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(url,{waitUntil:'domcontentloaded'});
+  // HTTPS cold starts can spend longer than 30s on Uno WASM assets.
+  await page.goto(url,{waitUntil:'commit',timeout:guard?120000:30000});
   const enable=page.locator('#uno-enable-accessibility');
-  await enable.waitFor({state:'attached',timeout:120000});
+  await enable.waitFor({state:'attached',timeout:guard?240000:120000});
   await enable.evaluate(el=>el.click());
   await button(page,'Connect review peer').waitFor({state:'attached',timeout:15000});
   return {page,ctx};
@@ -147,6 +148,7 @@ try{
 }catch(e){
   console.error('UI peer counters',bridge.counters,'page errors',errors);
   for(const page of (browser?.contexts()??[]).flatMap(c=>c.pages()))console.error((await page.locator('body').ariaSnapshot()).slice(0,7000));
+  if(guard)throw Error(String(e.message).replace(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g,'[temporary origin]'));
   throw e;
 }finally{
   if(recordDir&&recordings.length){

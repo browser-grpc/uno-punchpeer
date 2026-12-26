@@ -24,30 +24,43 @@ export function guardedHandler(handler){
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 export async function startQuickTunnel(port,guard){
-  assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status,403,'guard must reject unauthenticated local requests');
-  const process=spawn('cloudflared',['tunnel','--url',`http://127.0.0.1:${port}`,'--no-autoupdate'],{stdio:['ignore','pipe','pipe']});
-  const close=async()=>{if(process.exitCode===null){process.kill('SIGTERM');await Promise.race([new Promise(r=>process.once('exit',r)),sleep(3000)]);if(process.exitCode===null)process.kill('SIGKILL');}};
+  const local=`http://127.0.0.1:${port}/`;
+  assert.equal((await fetch(local,{signal:AbortSignal.timeout(5000)})).status,403,'guard must reject unauthenticated local requests');
+  const authHeader={Cookie:`${guard.cookieName}=${guard.token}`};
+  assert((await fetch(local,{headers:authHeader,signal:AbortSignal.timeout(5000)})).ok,'guard must allow authenticated local requests');
+  console.log('PASS: actual local HTTP guard rejects unauthenticated and permits authenticated requests');
+  const process=spawn('cloudflared',['tunnel','--url',local,'--no-autoupdate'],{stdio:['ignore','pipe','pipe']});
+  let output='',lastStatus='not reached';
+  const close=async()=>{if(process.exitCode===null&&process.signalCode===null){process.kill('SIGTERM');await Promise.race([new Promise(r=>process.once('exit',r)),sleep(3000)]);if(process.exitCode===null&&process.signalCode===null)process.kill('SIGKILL');}};
   try{
     const origin=await new Promise((resolve,reject)=>{
-      let output='';const timer=setTimeout(()=>reject(Error('Quick Tunnel URL not received')),60000);
+      const timer=setTimeout(()=>reject(Error('Quick Tunnel URL not received')),60000);
       const fail=e=>{clearTimeout(timer);reject(e);};
       process.once('error',fail);process.once('exit',code=>fail(Error('cloudflared exited '+code)));
-      const read=buf=>{output=(output+buf.toString()).slice(-16384);const match=output.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com\b/);if(match){clearTimeout(timer);resolve(match[0]);}};
+      const read=buf=>{output=(output+buf.toString()).slice(-24000);const match=output.match(/https:\/\/[a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com\b/);if(match){clearTimeout(timer);resolve(match[0]);}};
       process.stdout.on('data',read);process.stderr.on('data',read);
     });
+    console.log('Quick Tunnel allocated; checking guarded origin readiness');
     const deadline=Date.now()+90000;
     while(Date.now()<deadline){
+      if(process.exitCode!==null||process.signalCode!==null)throw Error('cloudflared exited before origin became usable');
       try{
         const unauth=await fetch(origin+'/',{redirect:'manual',signal:AbortSignal.timeout(5000)});
+        lastStatus=`unauth HTTP ${unauth.status}`;
         if(unauth.status===403&&(await unauth.text())==='Test workspace access denied'){
-          const auth=await fetch(origin+'/',{headers:{Cookie:`${guard.cookieName}=${guard.token}`},redirect:'manual',signal:AbortSignal.timeout(5000)});
+          const auth=await fetch(origin+'/',{headers:authHeader,redirect:'manual',signal:AbortSignal.timeout(5000)});
+          lastStatus+=`; auth HTTP ${auth.status}`;
           if(auth.ok){console.log('PASS: temporary HTTPS origin serves authenticated synthetic test only');return {origin,close};}
         }
-      }catch{}
+      }catch(error){lastStatus=String(error?.cause?.code??error.name);}
       await sleep(1000);
     }
-    throw Error('Quick Tunnel did not provide guarded HTTPS access');
-  }catch(error){await close();throw error;}
+    throw Error('Quick Tunnel did not provide guarded HTTPS access ('+lastStatus+')');
+  }catch(error){
+    // Keep the randomized URL and access cookie out of diagnostic logs.
+    console.error('Quick Tunnel diagnostics:',lastStatus,output.replace(/https?:\/\/[^\s"']+/g,'[URL]').replace(/[a-z0-9-]+\.trycloudflare\.com/g,'[HOST]').replaceAll(guard.token,'[TOKEN]').split('\n').slice(-15).join('\n'));
+    await close();throw error;
+  }
 }
 
 // Local guard checks do not create a tunnel or reach any external host.

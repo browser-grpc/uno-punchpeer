@@ -35,3 +35,7 @@ The local `tunnel-test` image built successfully with cloudflared 2026.12.1, ful
 ## Reproducible app-only demo
 
 Local `demo-capture` image built; isolated UI CI and recorded UI journey passed. Actual 50.84-second 1414×900 H.264 silent footage was decoded and visually reviewed at seven points, showing the initial connected UI, photo marking, synchronization, resolution, offline reload and pending draft, and final synchronized list. No staged or simulated network state; synthetic data only. The source and capture workflow are committed, while video and screenshots remain review artifacts.
+
+## Guarded HTTPS runtime diagnosis
+
+Approved temporary tunnel runs used only synthetic state. The first image lacked the OS CA store; providing the standard CA bundle corrected TLS verification without bypassing certificate checks. Cloudflare allocated a tunnel and verified unauthenticated HTTP rejection plus authenticated HTTPS access. The first browser run exceeded Playwright's 30-second DOM navigation timeout during cold WASM delivery; the next local build uses a commit-based navigation and explicit application readiness bounds. Full external-origin browser E2E is still pending. The tunnel is cleaned up on exit; no URL or cookie is recorded here.
