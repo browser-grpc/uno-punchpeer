@@ -67,3 +67,7 @@ Added the typed History RPC and inline Uno revision-history card. Full local CI 
 ## Updated Git-backed contest media (2026-12-26)
 
 The local demo target rebuilt and passed. In the recording, an extra real offline conflict was detected and explicitly rebased after the normal create/resolve/reload/resync and streamed Git history walkthrough. The complete synchronized app-only cut is 73.08s, 1414×900 H.264, silent; verified decoded frames show exact evidence, history, conflict and final synchronization. The Docker collage script produced 1478×1864 PNG from four unchanged synthetic app screenshots; visual review complete. No submission or public exposure.
+
+## Feature freeze and visual QA (2026-12-26)
+
+The contest prototype's core features are complete: photo evidence/annotation, actual WebRTC RPCs, offline PWA/IndexedDB, optimistic conflict handling, Git/protobuf persistence and streamed revision history. The latest 73-second demo/collage and local Docker suite are verified. An optional offline typography experiment added the font manifest to the readiness cache but the phone headline still wrapped differently after offline reload (44px online vs 75px offline), with no observed failed font HTTP requests. The unverified experiment was reverted locally; the green image was restored. This is cosmetic and does not affect offline evidence or synchronization. Full external HTTPS E2E still awaits the already-scheduled retry; no public deployment or contest submission yet.
