@@ -1,9 +1,15 @@
 import { chromium } from 'playwright';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { startSite } from '../tools/serve.mjs';
 import { startNativeBridge } from '../tools/peer-bridge.mjs';
 process.env.PUNCHPEER_TRACE_REVISIONS='1';
-const bridge=await startNativeBridge();
+const journalDir=await mkdtemp(join(tmpdir(),'punchpeer-conflict-'));
+const repositoryPath=join(journalDir,'workspace.git');
+const bridge=await startNativeBridge({repositoryPath});
 const site=await startSite(0,'127.0.0.1',bridge.handler);
 const url=`http://127.0.0.1:${site.address().port}/`;
 const browser=await chromium.launch({headless:true});
@@ -72,6 +78,7 @@ try{
  await enabled(b.page,'Use reviewer version');await button(b.page,'Use reviewer version').press('Enter');
  for(const p of [a.page,b.page])await draft(p,{revision:6,baseRevision:6,resolved:true,pending:false,conflict:false});
  assert.equal(bridge.counters.dataChannels,5);assert.deepEqual(errors,[]);
+ assert.equal(execFileSync('git',['--git-dir='+repositoryPath,'rev-list','--count','refs/heads/workspace'],{encoding:'utf8'}).trim(),'6','conflicts and discard must not create journal commits');
  console.log('PASS: independent Uno inspectors, optimistic revision conflicts, offline reload retains unmerged edit, both explicit resolution choices converge.',bridge.counters);
 }catch(e){console.error('Conflict E2E',bridge.counters,errors);for(const p of browser.contexts().flatMap(c=>c.pages()))console.error('Local draft',await state(p).catch(()=>null));for(const [i,p] of browser.contexts().flatMap(c=>c.pages()).entries()){console.error((await p.locator('body').ariaSnapshot()).slice(0,7000));await p.screenshot({path:'/artifacts/conflict-failure-'+i+'.png'}).catch(()=>{});}throw e;}
-finally{await browser.close();await bridge.close();await new Promise(r=>site.close(r));}
+finally{await browser.close();await bridge.close();await new Promise(r=>site.close(r));await rm(journalDir,{recursive:true,force:true});}

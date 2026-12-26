@@ -1,6 +1,6 @@
 import { httpSignalingChannel } from 'grpc-dc';
 import { PunchPeerClient } from './generated/punch_grpc_dc.js';
-import { Finding, ListFindings } from './generated/punch_pb.js';
+import { Finding, ListFindings, HistoryRequest } from './generated/punch_pb.js';
 let channel, client;
 export async function connect() {
   if (channel?.dataChannel.readyState==='open') return 'Connected';
@@ -23,6 +23,13 @@ export async function list() {
     items.push({id:item.id,title:item.title,location:item.location,status:item.status,revision:String(item.revision),photo:item.photoJpegBase64,markPresent:item.markPresent,markX:item.markX,markY:item.markY});
   }
   return JSON.stringify(items);
+}
+export async function history(id) {
+  const entries=[];
+  for await(const event of await requirePeer().history(new HistoryRequest({id,limit:20}),{timeout:15000})){
+    entries.push({sequence:String(event.sequence),revision:String(event.revision),baseRevision:String(event.baseRevision),status:event.status,commit:event.commitOid});
+  }
+  return JSON.stringify(entries);
 }
 export function disconnect(){
   if(channel)channel.closeSignaling();

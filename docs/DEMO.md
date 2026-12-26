@@ -37,3 +37,5 @@ The application is a functional prototype, not a production construction-record 
 ## Recorded walkthrough
 
 Docker `demo-capture` now executes the real verified two-browser test and saves a synchronized side-by-side app-only MP4. The first run passed and yielded 50.84 seconds, 1414×900, H.264, silent. Decoded frame review confirms the actual new finding, exact marker and photo on both peers, resolution, offline reload, pending local draft, and eventual zero-pending synchronization. This is a first review cut, not a contest submission. See the README for reproduction.
+
+The latest app includes the real Git-backed revision history card. The Docker capture journey now opens it after synchronization and shows the accepted revisions and short commit IDs; the prior 50.84-second review cut remains a previous milestone until a new capture is verified.

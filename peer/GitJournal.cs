@@ -70,6 +70,26 @@ sealed class GitJournal
         if(photo.Length>0)_photos[photo]=incoming.Photo;
     }
 
+    // Newest-first accepted event metadata. No photo or unrelated finding payloads are returned.
+    public RevisionHistory[] History(string id,int limit)
+    {
+        if(_head is null)return Array.Empty<RevisionHistory>();
+        var found=new List<RevisionHistory>();
+        foreach(var hash in Text("rev-list","--first-parent",_head).Split('\n',StringSplitOptions.RemoveEmptyEntries))
+        {
+            var commit=Oid(hash);
+            var entries=ReadTree(commit);
+            if(!entries.TryGetValue("event.pb",out var eventOid))throw new InvalidDataException("Missing journal event.");
+            var ev=WorkspaceEvent.Parser.ParseFrom(ReadBlob(eventOid));
+            if(ev.SchemaVersion!=Schema||ev.Finding is null)throw new InvalidDataException("Invalid history event.");
+            if(ev.Finding.Id!=id)continue;
+            Validate(ev.Finding);
+            found.Add(new RevisionHistory(ev.Finding.Id,checked((long)ev.Sequence),checked((long)ev.Finding.Revision),checked((long)ev.Finding.BaseRevision),ev.Finding.Status,commit));
+            if(found.Count>=limit)break;
+        }
+        return found.ToArray();
+    }
+
     private void Recover()
     {
         var commits=Text("rev-list","--first-parent",_head!).Split('\n',StringSplitOptions.RemoveEmptyEntries);
@@ -171,3 +191,5 @@ sealed class GitJournal
     }
     private sealed record GitResult(int Code,byte[] Bytes){public string Text=>Encoding.UTF8.GetString(Bytes).TrimEnd('\r','\n');}
 }
+
+sealed record RevisionHistory(string Id,long Sequence,long Revision,long BaseRevision,string Status,string CommitOid);

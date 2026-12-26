@@ -88,6 +88,20 @@ sealed class Findings : Dynamic.IDynamicHandler
     }
     public void ServerStream(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.GenericMessage req, Dynamic.SendFn send)
     {
+        if(method.Name=="History")
+        {
+            var id=req.GetString(1);var requested=req.GetInt(2);
+            if(string.IsNullOrWhiteSpace(id)||id.Length>128||requested>50||requested<0)throw new StatusException(Wire.CodeInvalidArgument,"Invalid history request.");
+            RevisionHistory[] events;
+            lock(_gate)
+            {
+                if(!_findings.ContainsKey(id))throw new StatusException(Wire.CodeNotFound,"Finding not found.");
+                try{events=_journal?.History(id,requested==0?20:(int)requested)??Array.Empty<RevisionHistory>();}
+                catch(IOException){throw new StatusException(Wire.CodeInternal,"Unable to read review history.");}
+            }
+            foreach(var e in events)send(new Dynamic.GenericMessage(method.Output).Set(1,e.Id).Set(2,e.Sequence).Set(3,e.Revision).Set(4,e.BaseRevision).Set(5,e.Status).Set(6,e.CommitOid));
+            return;
+        }
         if (method.Name != "List") throw new NotSupportedException();
         Finding[] snapshot;
         lock (_gate) snapshot = _findings.Values.OrderBy(f => f.Id, StringComparer.Ordinal).ToArray();

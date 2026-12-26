@@ -12,6 +12,11 @@ public sealed partial class MainPage : Page
 {
     private readonly Dictionary<string, Finding> _findings = new();
     private readonly Dictionary<string, Finding> _conflictRemotes = new();
+    private readonly Dictionary<string, HistoryEntry[]> _historyCache = new();
+    private string? _expandedHistory;
+    private bool _historyLoading;
+    private string _historyMessage="";
+    private int _historyVersion;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _connected, _syncing, _connecting, _initialized;
     private Task? _initialization;
@@ -270,10 +275,66 @@ public sealed partial class MainPage : Page
         Canvas.SetLeft(dot,Math.Clamp(x*320.0/1000-11,0,298));Canvas.SetTop(dot,Math.Clamp(y*240.0/1000-11,0,218));
         canvas.Children.Add(dot);
     }
+    private async Task ToggleHistoryAsync(string id)
+    {
+        if(_expandedHistory==id){_expandedHistory=null;_historyLoading=false;++_historyVersion;Render();return;}
+        _expandedHistory=id;await RefreshHistoryAsync(id);
+    }
+    private async Task RefreshHistoryAsync(string id)
+    {
+        int version=++_historyVersion;
+        if(!_connected)
+        {
+            _historyLoading=false;
+            _historyMessage=_historyCache.ContainsKey(id)?"Last loaded reviewer history • offline":"Connect to load reviewer history.";
+            Render();return;
+        }
+        _historyLoading=true;_historyMessage="Loading review history…";Render();
+        try
+        {
+            using var json=JsonDocument.Parse(await BrowserTransport.HistoryAsync(id));
+            if(version!=_historyVersion||_expandedHistory!=id)return;
+            _historyCache[id]=json.RootElement.EnumerateArray().Select(e=>new HistoryEntry(
+                long.Parse(e.GetProperty("sequence").GetString()!,CultureInfo.InvariantCulture),
+                long.Parse(e.GetProperty("revision").GetString()!,CultureInfo.InvariantCulture),
+                e.GetProperty("status").GetString()!,e.GetProperty("commit").GetString()!)).ToArray();
+            _historyMessage=_historyCache[id].Length==0?"No committed reviewer history available.":"Accepted reviewer revisions · Git journal";
+        }
+        catch(Exception){if(version==_historyVersion&&_expandedHistory==id)_historyMessage="Could not load reviewer history. Reconnect and retry.";}
+        finally{if(version==_historyVersion&&_expandedHistory==id){_historyLoading=false;Render();}}
+    }
+    private void AddHistoryControls(StackPanel contents,Finding item)
+    {
+        bool expanded=_expandedHistory==item.Id;
+        var history=new Button{Content=expanded?"Hide revision history":"Revision history",CornerRadius=new CornerRadius(8),MinHeight=38};
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(history,(expanded?"Hide history for ":"View history for ")+item.Title);
+        history.Click+=async (_,_)=>await ToggleHistoryAsync(item.Id);
+        contents.Children.Add(history);
+        if(!expanded)return;
+        var panel=new StackPanel{Spacing=7};
+        panel.Children.Add(new TextBlock{Text="Review history",FontSize=16,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,Foreground=new SolidColorBrush(Colors.DarkGreen)});
+        panel.Children.Add(new TextBlock{Text=_historyMessage,TextWrapping=TextWrapping.Wrap,Foreground=new SolidColorBrush(Colors.DarkSlateGray),FontSize=12});
+        if(_historyCache.TryGetValue(item.Id,out var entries))
+        {
+            foreach(var e in entries)
+            {
+                var row=new StackPanel{Spacing=2};
+                row.Children.Add(new TextBlock{Text=$"Revision {e.Revision} • {(e.Status=="resolved"?"Resolved":"Open")}",FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,Foreground=new SolidColorBrush(Colors.DarkSlateGray)});
+                row.Children.Add(new TextBlock{Text=$"Event {e.Sequence} • Git {e.Commit[..Math.Min(12,e.Commit.Length)]}",FontSize=12,Foreground=new SolidColorBrush(Colors.DarkSlateGray),TextWrapping=TextWrapping.Wrap});
+                panel.Children.Add(new Border{Background=new SolidColorBrush(Colors.White),CornerRadius=new CornerRadius(8),Padding=new Thickness(8),Child=row});
+            }
+            if(entries.Length>0 && entries[0].Revision<item.BaseRevision)
+                panel.Children.Add(new TextBlock{Text="Newer revision available • refresh history",FontSize=12,TextWrapping=TextWrapping.Wrap,Foreground=new SolidColorBrush(Colors.DarkSlateGray)});
+        }
+        var refresh=new Button{Content="Refresh history",IsEnabled=_connected&&!_historyLoading,CornerRadius=new CornerRadius(8)};
+        refresh.Click+=async (_,_)=>await RefreshHistoryAsync(item.Id);panel.Children.Add(refresh);
+        contents.Children.Add(new Border{Background=new SolidColorBrush(Colors.Gainsboro),CornerRadius=new CornerRadius(12),Padding=new Thickness(12),Child=panel});
+    }
     private void Render()
     {
         var list=_findings.Values.OrderBy(f=>f.Title,StringComparer.Ordinal).ThenBy(f=>f.Id,StringComparer.Ordinal).ToList();
-        var signature=_connected+"|"+string.Join("|",list.Select(f=>$"{f.Id}:{f.Title}:{f.Location}:{f.Revision}:{f.BaseRevision}:{f.Resolved}:{f.Pending}:{f.Conflict}:{f.Photo.Length}:{f.Marked}:{f.MarkX}:{f.MarkY}:{(_conflictRemotes.TryGetValue(f.Id,out var rr)?rr.Revision:0)}"));
+        var historySignature=_expandedHistory is not null&&_historyCache.TryGetValue(_expandedHistory,out var loaded)?string.Join(",",loaded.Select(e=>e.Commit)):"";
+        var signature=$"{_connected}|{_expandedHistory}|{_historyLoading}|{_historyMessage}|{historySignature}|"+string.Join("|",list.Select(f=>$"{f.Id}:{f.Title}:{f.Location}:{f.Revision}:{f.BaseRevision}:{f.Resolved}:{f.Pending}:{f.Conflict}:{f.Photo.Length}:{f.Marked}:{f.MarkX}:{f.MarkY}:{(_conflictRemotes.TryGetValue(f.Id,out var rr)?rr.Revision:0)}"));
         if(signature==_rendered)return;
         _rendered=signature;
         FindingsList.Children.Clear();
@@ -333,8 +394,10 @@ public sealed partial class MainPage : Page
                 };
                 contents.Children.Add(toggle);
             }
+            AddHistoryControls(contents,item);
             FindingsList.Children.Add(new Border {Child=contents,Background=new SolidColorBrush(Colors.WhiteSmoke),CornerRadius=new CornerRadius(12),Padding=new Thickness(16)});
         }
     }
+    private sealed record HistoryEntry(long Sequence,long Revision,string Status,string Commit);
     private sealed record Finding(string Id,string Title,string Location,bool Resolved,long Revision,bool Pending,string Photo,bool Marked,int MarkX,int MarkY,long BaseRevision=0,bool Conflict=false);
 }

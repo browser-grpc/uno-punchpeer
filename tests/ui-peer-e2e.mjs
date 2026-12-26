@@ -1,11 +1,14 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { startSite } from '../tools/serve.mjs';
 import { startNativeBridge } from '../tools/peer-bridge.mjs';
 import { guardedHandler, startQuickTunnel, verifyGuard } from './quick-tunnel.mjs';
 verifyGuard();
-const bridge=await startNativeBridge();
+const journalDir=await mkdtemp(join(tmpdir(),'punchpeer-ui-'));
+const bridge=await startNativeBridge({repositoryPath:join(journalDir,'workspace.git')});
 const guard=process.env.PUNCHPEER_QUICK_TUNNEL==='1'?guardedHandler(bridge.handler):null;
 const server=await startSite(0,'127.0.0.1',guard?.handler??bridge.handler);
 let url=`http://127.0.0.1:${server.address().port}/`, tunnel, browser;
@@ -134,6 +137,13 @@ try{
   assert.equal(bridge.counters.dataChannels,3,'two initial peer channels plus one reconnect');
   assert(bridge.counters.incomingFrames>0&&bridge.counters.outgoingFrames>0);
   assert.deepEqual(errors,[]);
+  await button(a.page,'View history for Loose handrail').press('Enter');
+  await text(a.page,'Revision 2 • Resolved').waitFor({state:'attached',timeout:20000});
+  await text(a.page,'Revision 1 • Open').waitFor({state:'attached',timeout:15000});
+  await a.page.getByText(/^Event 2 • Git [0-9a-f]{12}$/).waitFor({state:'attached',timeout:15000});
+  await a.page.mouse.move(950,700);await a.page.mouse.wheel(0,900);await new Promise(r=>setTimeout(r,700));
+  if(process.env.PUNCHPEER_ARTIFACTS)await a.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-history.png',animations:'disabled'});
+  await demoPause(3500);await button(a.page,'Hide history for Loose handrail').press('Enter');
   await demoScroll(b.page,1500);await demoPause(5000);
   if(process.env.PUNCHPEER_ARTIFACTS){
     await mkdir(process.env.PUNCHPEER_ARTIFACTS,{recursive:true});
@@ -144,7 +154,7 @@ try{
     await b.page.mouse.move(190,700);await b.page.mouse.wheel(0,900);await new Promise(r=>setTimeout(r,700));
     await b.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-mobile-evidence.png',animations:'disabled'});
   }
-  console.log('PASS: two real Uno WASM browser UIs, native GrpcDc peer, create/resolve, offline PWA reload, durable IndexedDB draft isolation and reconnect synchronization.',bridge.counters);
+  console.log('PASS: two real Uno WASM browser UIs, native GrpcDc peer, create/resolve, offline PWA reload, durable IndexedDB draft isolation, reconnect synchronization, and Git-backed revision history.',bridge.counters);
 }catch(e){
   console.error('UI peer counters',bridge.counters,'page errors',errors);
   for(const page of (browser?.contexts()??[]).flatMap(c=>c.pages()))console.error((await page.locator('body').ariaSnapshot()).slice(0,7000));
@@ -155,5 +165,5 @@ try{
     await Promise.all(recordings.map(async r=>{await r.ctx.close();await r.video.saveAs(recordDir+'/'+r.name+'.webm');}));
     await writeFile(recordDir+'/timing.json',JSON.stringify({readyAt,pages:recordings.map(({name,startedAt})=>({name,startedAt}))}));
   }
-  await browser?.close();await tunnel?.close();await bridge.close();await new Promise(r=>server.close(r));
+  await browser?.close();await tunnel?.close();await bridge.close();await new Promise(r=>server.close(r));await rm(journalDir,{recursive:true,force:true});
 }

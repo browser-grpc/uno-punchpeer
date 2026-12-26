@@ -15,8 +15,18 @@ message Finding {
 message Ack { string id = 1; uint64 revision = 2; uint32 accepted = 3; }
 message GetFinding { string id = 1; }
 message ListFindings {}
+message HistoryRequest { string id = 1; uint32 limit = 2; }
+message RevisionEvent {
+  string id = 1;
+  uint64 sequence = 2;
+  uint64 revision = 3;
+  uint64 base_revision = 4;
+  string status = 5;
+  string commit_oid = 6;
+}
 service PunchPeer {
   rpc Upsert(Finding) returns (Ack);
   rpc Get(GetFinding) returns (Finding);
   rpc List(ListFindings) returns (stream Finding);
+  rpc History(HistoryRequest) returns (stream RevisionEvent);
 }

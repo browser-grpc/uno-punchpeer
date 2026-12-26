@@ -59,3 +59,7 @@ Full local Docker CI passed. Replaced the per-edit JSON snapshot with a local ba
 ## Both sparse replay paths (2026-12-26)
 
 The journal E2E now kills the native process after event 1, before a checkpoint exists, and recovers from genesis in a fresh browser. It then commits events 2 and 3, kills the process again and recovers from checkpoint 2 plus event 3. Appends event 4, asserts unchanged photo OID, no rejected/replayed-event commits, no remotes and Git fsck. Five channels across three native processes, 36/36 frames; regular UI (72/71) and conflict (90/85) gates also passed. Full local Docker image green.
+
+## Inspector-visible Git history (2026-12-26)
+
+Added the typed History RPC and inline Uno revision-history card. Full local CI passed on the mini. The 5-channel transport test compared the four actual streamed history OIDs (including base revisions/status) to the local branch, with genesis replay, checkpoint replay, append and Git fsck (39 inbound/42 outbound frames). The 3-channel full Uno photo/PWA journey now exercises a disposable **Git-backed** runtime and verifies both accepted revisions plus the actual commit ID label (78/82 frames); synthetic screenshot visually reviewed. The 5-channel conflict test also uses a Git journal and asserts six commits for six accepted writes, with conflicts and reviewer-version discard not generating events (96/89 frames). Added schema evolution guidance. No data journal was pushed, no external CI or public deployment.

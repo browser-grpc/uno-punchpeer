@@ -41,7 +41,7 @@ async function openPeer(){
   page.on('pageerror',e=>console.error('[page]',e.message));
   await page.goto(url);
   const open=await page.evaluate(async()=>{
-    const [{httpSignalingChannel},{PunchPeerClient},{Finding,GetFinding}]=await Promise.all([
+    const [{httpSignalingChannel},{PunchPeerClient},{Finding,GetFinding,HistoryRequest}]=await Promise.all([
       import('/grpc/index.js'),import('/gen/punch_grpc_dc.js'),import('/gen/punch_pb.js')]);
     const channel=await httpSignalingChannel('/grpc-dc/signal',{connectTimeoutMs:30000});
     const client=new PunchPeerClient(channel);
@@ -51,6 +51,7 @@ async function openPeer(){
     window.probe={
       async upsert(status,revision,baseRevision=revision-1){const ack=await client.upsert(new Finding({id:'P-42',title:'Guardrail',location:'Deck A',status,revision:BigInt(revision),baseRevision:BigInt(baseRevision),photoJpegBase64:photo,markPresent:1,markX:725,markY:400}),{timeout:10000});return {id:ack.id,revision:String(ack.revision),accepted:ack.accepted};},
       async get(){const f=await client.get(new GetFinding({id:'P-42'}),{timeout:10000});return {id:f.id,title:f.title,location:f.location,status:f.status,revision:String(f.revision),photo:f.photoJpegBase64,mark:[f.markPresent,f.markX,f.markY]};},
+      async history(){const out=[];for await(const e of await client.history(new HistoryRequest({id:'P-42',limit:10}),{timeout:10000}))out.push({id:e.id,sequence:String(e.sequence),revision:String(e.revision),base:String(e.baseRevision),status:e.status,commit:e.commitOid});return out;},
       close(){channel.closeSignaling();}
     };
     return channel.dataChannel.readyState;
@@ -105,8 +106,12 @@ try{
   assert.equal(git('rev-list','--count','refs/heads/workspace'),'4');
   assert.deepEqual(names(git('rev-parse','refs/heads/workspace')),['checkpoint.pb','event.pb','photo.jpg']);
   git('fsck','--full','--no-dangling');
+  const history=await e.page.evaluate(()=>window.probe.history());
+  const actualCommits=git('rev-list','--first-parent','refs/heads/workspace').split('\n');
+  assert.deepEqual(history.map(x=>x.commit),actualCommits);
+  assert.deepEqual(history.map(x=>[x.id,x.sequence,x.revision,x.base,x.status]),[['P-42','4','4','3','open'],['P-42','3','3','2','resolved'],['P-42','2','2','1','resolved'],['P-42','1','1','0','open']]);
   assert.equal(phase1.dataChannels+phase2.dataChannels+bridge.counters.dataChannels,5);
-  console.log(`PASS: 5 real browser RTCDataChannels across 3 native processes; event-only genesis replay, sparse checkpoint + later event replay, deduplicated JPEG, append and Git fsck verified; ${phase1.incomingFrames+phase2.incomingFrames+bridge.counters.incomingFrames}/${phase1.outgoingFrames+phase2.outgoingFrames+bridge.counters.outgoingFrames} frame directions.`);
+  console.log(`PASS: 5 real browser RTCDataChannels across 3 native processes; event-only genesis replay, sparse checkpoint + later event replay, deduplicated JPEG, append, streamed history and Git fsck verified; ${phase1.incomingFrames+phase2.incomingFrames+bridge.counters.incomingFrames}/${phase1.outgoingFrames+phase2.outgoingFrames+bridge.counters.outgoingFrames} frame directions.`);
   await e.page.evaluate(()=>window.probe.close());await e.context.close();
 }catch(e){console.error('Transport counters',bridge.counters);throw e;}
 finally{

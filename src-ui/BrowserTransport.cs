@@ -17,6 +17,8 @@ internal static partial class BrowserTransport
     internal static partial Task<string> SaveDraftsAsync(string json);
     [JSImport("prepareOffline","punchpeer")]
     internal static partial Task<string> PrepareOfflineAsync();
+    [JSImport("history","punchpeer")]
+    internal static partial Task<string> HistoryAsync(string id);
     [JSImport("list","punchpeer")]
     internal static partial Task<string> ListAsync();
 }
