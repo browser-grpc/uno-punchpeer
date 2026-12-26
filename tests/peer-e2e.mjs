@@ -46,7 +46,7 @@ async function openPeer(){
     const ctx=canvas.getContext('2d');ctx.fillStyle='#d6ad83';ctx.fillRect(0,0,64,48);ctx.fillStyle='#205b4a';ctx.fillRect(12,12,40,8);
     const photo=canvas.toDataURL('image/jpeg',0.7).split(',')[1];
     window.probe={
-      async upsert(status,revision){const ack=await client.upsert(new Finding({id:'P-42',title:'Guardrail',location:'Deck A',status,revision:BigInt(revision),photoJpegBase64:photo,markPresent:1,markX:725,markY:400}),{timeout:10000});return {id:ack.id,revision:String(ack.revision)};},
+      async upsert(status,revision,baseRevision=revision-1){const ack=await client.upsert(new Finding({id:'P-42',title:'Guardrail',location:'Deck A',status,revision:BigInt(revision),baseRevision:BigInt(baseRevision),photoJpegBase64:photo,markPresent:1,markX:725,markY:400}),{timeout:10000});return {id:ack.id,revision:String(ack.revision),accepted:ack.accepted};},
       async get(){const f=await client.get(new GetFinding({id:'P-42'}),{timeout:10000});return {id:f.id,title:f.title,location:f.location,status:f.status,revision:String(f.revision),photo:f.photoJpegBase64,mark:[f.markPresent,f.markX,f.markY]};},
       close(){channel.closeSignaling();}
     };
@@ -58,13 +58,15 @@ async function openPeer(){
 try{
   const a=await openPeer();
   const b=await openPeer();
-  assert.deepEqual(await a.page.evaluate(()=>window.probe.upsert('open',1)),{id:'P-42',revision:'1'});
+  assert.deepEqual(await a.page.evaluate(()=>window.probe.upsert('open',1)),{id:'P-42',revision:'1',accepted:1});
   const evidence=await b.page.evaluate(()=>window.probe.get());
   assert.deepEqual({...evidence,photo:undefined},{id:'P-42',title:'Guardrail',location:'Deck A',status:'open',revision:'1',mark:[1,725,400],photo:undefined});
   assert(evidence.photo.length>0,'real JPEG evidence must cross transport');
-  assert.deepEqual(await b.page.evaluate(()=>window.probe.upsert('resolved',2)),{id:'P-42',revision:'2'});
+  assert.deepEqual(await b.page.evaluate(()=>window.probe.upsert('resolved',2)),{id:'P-42',revision:'2',accepted:1});
   assert.equal((await a.page.evaluate(()=>window.probe.get())).status,'resolved');
-  assert.equal((await a.page.evaluate(()=>window.probe.upsert('open',1))).revision,'2','stale revision must not reopen newer finding');
+  assert.deepEqual(await a.page.evaluate(()=>window.probe.upsert('open',1)),{id:'P-42',revision:'2',accepted:0},'stale revision must not reopen newer finding');
+  assert.deepEqual(await a.page.evaluate(()=>window.probe.upsert('open',3,0)),{id:'P-42',revision:'2',accepted:0},'newer claimed revision with stale base must not overwrite');
+  assert.deepEqual(await b.page.evaluate(()=>window.probe.upsert('resolved',2)),{id:'P-42',revision:'2',accepted:1},'exact replay must be idempotent');
   await b.page.evaluate(()=>window.probe.close());await b.context.close();
   const c=await openPeer();
   assert.equal((await c.page.evaluate(()=>window.probe.get())).revision,'2');

@@ -13,9 +13,9 @@ function requirePeer(){
   if (!client || channel?.dataChannel.readyState!=='open') throw Error('Review peer is disconnected');
   return client;
 }
-export async function upsert(id,title,location,status,revision,photo,markPresent,markX,markY) {
-  const response=await requirePeer().upsert(new Finding({id,title,location,status,revision:BigInt(revision),photoJpegBase64:photo,markPresent,markX,markY}),{timeout:5000});
-  return String(response.revision);
+export async function upsert(id,title,location,status,revision,photo,markPresent,markX,markY,baseRevision) {
+  const response=await requirePeer().upsert(new Finding({id,title,location,status,revision:BigInt(revision),photoJpegBase64:photo,markPresent,markX,markY,baseRevision:BigInt(baseRevision)}),{timeout:5000});
+  return JSON.stringify({revision:String(response.revision),accepted:response.accepted===1});
 }
 export async function list() {
   const items=[];

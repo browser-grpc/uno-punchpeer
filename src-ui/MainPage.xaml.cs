@@ -11,6 +11,7 @@ namespace PunchPeer;
 public sealed partial class MainPage : Page
 {
     private readonly Dictionary<string, Finding> _findings = new();
+    private readonly Dictionary<string, Finding> _conflictRemotes = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private bool _connected, _syncing, _connecting, _initialized;
     private Task? _initialization;
@@ -59,7 +60,9 @@ public sealed partial class MainPage : Page
                     obj.GetProperty("location").GetString()!,obj.GetProperty("resolved").GetBoolean(),
                     obj.GetProperty("revision").GetInt64(),obj.GetProperty("pending").GetBoolean(),
                     obj.TryGetProperty("photo",out var photo)?photo.GetString()??"":"",obj.TryGetProperty("marked",out var marked)&&marked.GetBoolean(),
-                    obj.TryGetProperty("markX",out var x)?x.GetInt32():0,obj.TryGetProperty("markY",out var y)?y.GetInt32():0);
+                    obj.TryGetProperty("markX",out var x)?x.GetInt32():0,obj.TryGetProperty("markY",out var y)?y.GetInt32():0,
+                    obj.TryGetProperty("baseRevision",out var baseRev)?baseRev.GetInt64():Math.Max(0,obj.GetProperty("revision").GetInt64()-(obj.GetProperty("pending").GetBoolean()?1:0)),
+                    obj.TryGetProperty("conflict",out var conflict)&&conflict.GetBoolean());
                 if(!_findings.TryGetValue(f.Id,out var current) || f.Revision>current.Revision)_findings[f.Id]=f;
             }
             _durable=true;
@@ -88,6 +91,7 @@ public sealed partial class MainPage : Page
                     writer.WriteStartObject();
                     writer.WriteString("id",f.Id);writer.WriteString("title",f.Title);writer.WriteString("location",f.Location);
                     writer.WriteBoolean("resolved",f.Resolved);writer.WriteNumber("revision",f.Revision);writer.WriteBoolean("pending",f.Pending);
+                    writer.WriteNumber("baseRevision",f.BaseRevision);writer.WriteBoolean("conflict",f.Conflict);
                     writer.WriteString("photo",f.Photo);writer.WriteBoolean("marked",f.Marked);writer.WriteNumber("markX",f.MarkX);writer.WriteNumber("markY",f.MarkY);
                     writer.WriteEndObject();
                 }
@@ -114,9 +118,7 @@ public sealed partial class MainPage : Page
             await BrowserTransport.ConnectAsync();
             if (version != _connectionVersion) { BrowserTransport.Disconnect(); return; }
             _connected = true;
-            // Replaying the latest versions is safe/idempotent and restores a restarted review peer.
-            foreach(var item in _findings.Values.ToList())_findings[item.Id]=item with {Pending=true};
-            await PersistAsync();
+            // The durable peer owns acknowledged revisions. Replay only pending local edits.
             DisconnectButton.IsEnabled = true;
             SetStatus(ConnectionText,"Connected • WebRTC");
             await SyncAsync();
@@ -156,27 +158,47 @@ public sealed partial class MainPage : Page
         int version = _connectionVersion;
         try
         {
-            foreach (var item in _findings.Values.Where(f=>f.Pending).ToList())
+            foreach (var item in _findings.Values.Where(f=>f.Pending&&!f.Conflict).ToList())
             {
-                var ack = await BrowserTransport.UpsertAsync(item.Id,item.Title,item.Location,item.Resolved?"resolved":"open",item.Revision.ToString(CultureInfo.InvariantCulture),item.Photo,item.Marked?1:0,item.MarkX,item.MarkY);
+                var ack = await BrowserTransport.UpsertAsync(item.Id,item.Title,item.Location,item.Resolved?"resolved":"open",item.Revision.ToString(CultureInfo.InvariantCulture),item.Photo,item.Marked?1:0,item.MarkX,item.MarkY,item.BaseRevision.ToString(CultureInfo.InvariantCulture));
                 if (version != _connectionVersion) return;
-                if (_findings.TryGetValue(item.Id,out var current) && current.Revision == item.Revision
-                    && long.Parse(ack,CultureInfo.InvariantCulture) >= item.Revision)
-                    _findings[item.Id] = current with { Pending = false };
+                using var result=JsonDocument.Parse(ack);
+                var accepted=result.RootElement.GetProperty("accepted").GetBoolean();
+                var acknowledged=long.Parse(result.RootElement.GetProperty("revision").GetString()!,CultureInfo.InvariantCulture);
+                if (!_findings.TryGetValue(item.Id,out var current)) continue;
+                if (accepted)
+                {
+                    if(current==item)
+                        _findings[item.Id]=current with {Pending=false,BaseRevision=acknowledged,Revision=acknowledged};
+                    else if(current.Pending&&!current.Conflict)
+                        _findings[item.Id]=current with {BaseRevision=acknowledged,Revision=checked(acknowledged+1)};
+                }
+                else
+                {
+                    // Keep the user's actual edit, not merely the older server revision.
+                    _findings[item.Id]=current with {Pending=true,Conflict=true};
+                    // Persist the conflict even if the subsequent reviewer snapshot fails.
+                    await PersistAsync();
+                    if(version!=_connectionVersion)return;
+                }
             }
             string json = await BrowserTransport.ListAsync();
             if (version != _connectionVersion) return;
             using var snapshot = JsonDocument.Parse(json);
+            _conflictRemotes.Clear();
             foreach (var obj in snapshot.RootElement.EnumerateArray())
             {
+                var remoteRevision=long.Parse(obj.GetProperty("revision").GetString()!,CultureInfo.InvariantCulture);
                 var remote = new Finding(obj.GetProperty("id").GetString()!,obj.GetProperty("title").GetString()!,
                     obj.GetProperty("location").GetString()!,obj.GetProperty("status").GetString()=="resolved",
-                    long.Parse(obj.GetProperty("revision").GetString()!,CultureInfo.InvariantCulture),false,
-                    obj.GetProperty("photo").GetString()??"",obj.GetProperty("markPresent").GetInt32()==1,obj.GetProperty("markX").GetInt32(),obj.GetProperty("markY").GetInt32());
-                if (!_findings.TryGetValue(remote.Id,out var current)
-                    || remote.Revision > current.Revision
-                    || (remote.Revision == current.Revision && !current.Pending))
-                    _findings[remote.Id] = remote;
+                    remoteRevision,false,obj.GetProperty("photo").GetString()??"",obj.GetProperty("markPresent").GetInt32()==1,obj.GetProperty("markX").GetInt32(),obj.GetProperty("markY").GetInt32(),remoteRevision);
+                if (!_findings.TryGetValue(remote.Id,out var current))
+                    _findings[remote.Id]=remote;
+                else if(current.Conflict)
+                    _conflictRemotes[remote.Id]=remote;
+                else if(!current.Pending && remote.Revision>=current.Revision)
+                    _findings[remote.Id]=remote;
+                // Pending changes are never overwritten by list polling.
             }
             SetStatus(ConnectionText,"Connected • WebRTC");
             Render();
@@ -251,11 +273,12 @@ public sealed partial class MainPage : Page
     private void Render()
     {
         var list=_findings.Values.OrderBy(f=>f.Title,StringComparer.Ordinal).ThenBy(f=>f.Id,StringComparer.Ordinal).ToList();
-        var signature=string.Join("|",list.Select(f=>$"{f.Id}:{f.Title}:{f.Location}:{f.Revision}:{f.Resolved}:{f.Pending}:{f.Photo.Length}:{f.Marked}:{f.MarkX}:{f.MarkY}"));
+        var signature=_connected+"|"+string.Join("|",list.Select(f=>$"{f.Id}:{f.Title}:{f.Location}:{f.Revision}:{f.BaseRevision}:{f.Resolved}:{f.Pending}:{f.Conflict}:{f.Photo.Length}:{f.Marked}:{f.MarkX}:{f.MarkY}:{(_conflictRemotes.TryGetValue(f.Id,out var rr)?rr.Revision:0)}"));
         if(signature==_rendered)return;
         _rendered=signature;
         FindingsList.Children.Clear();
-        SetStatus(SummaryText,$"{list.Count} findings • {list.Count(x=>!x.Resolved)} open • {list.Count(x=>x.Pending)} pending");
+        var conflicts=list.Count(x=>x.Conflict);
+        SetStatus(SummaryText,$"{list.Count} findings • {list.Count(x=>!x.Resolved)} open • {list.Count(x=>x.Pending)} pending"+(conflicts>0?$" • {conflicts} conflict": ""));
         foreach (var item in list)
         {
             var contents = new StackPanel { Spacing=8 };
@@ -274,19 +297,44 @@ public sealed partial class MainPage : Page
                 contents.Children.Add(evidenceLabel);
                 _=ShowEvidenceAsync(image,item.Photo,evidenceLabel,item.Marked);
             }
-            contents.Children.Add(new TextBlock { Text=item.Pending?"Awaiting sync":"Synced",FontSize=12,Foreground=new SolidColorBrush(Colors.DarkSlateGray) });
-            var toggle = new Button { Content=item.Resolved?"Reopen":"Resolve",Tag=item.Id,CornerRadius=new CornerRadius(8),MinHeight=38,Background=new SolidColorBrush(item.Resolved?Colors.Gainsboro:Colors.DarkGreen),Foreground=new SolidColorBrush(item.Resolved?Colors.DarkSlateGray:Colors.White) };
-            toggle.Click += async (_,_) =>
+            if(item.Conflict)
             {
-                if(!_findings.TryGetValue(item.Id,out var current))return;
-                _findings[item.Id]=current with {Resolved=!current.Resolved,Revision=current.Revision+1,Pending=true};
-                Render();
-                await PersistAsync();
-                await SyncAsync();
-            };
-            contents.Children.Add(toggle);
+                contents.Children.Add(new TextBlock { Text="Conflict • your change kept locally",FontSize=13,Foreground=new SolidColorBrush(Colors.DarkOrange),FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap });
+                _conflictRemotes.TryGetValue(item.Id,out var review);
+                bool available=_connected && review is not null;
+                if(available)
+                    contents.Children.Add(new TextBlock{Text=$"Reviewer: {(review!.Resolved?"Resolved":"Open")} • revision {review.Revision}",Foreground=new SolidColorBrush(Colors.DarkSlateGray),TextWrapping=TextWrapping.Wrap});
+                else
+                    contents.Children.Add(new TextBlock{Text="Reconnect to review the other version.",Foreground=new SolidColorBrush(Colors.DarkSlateGray),TextWrapping=TextWrapping.Wrap});
+                var discard=new Button {Content="Use reviewer version",IsEnabled=available,CornerRadius=new CornerRadius(8),MinHeight=38};
+                var retain=new Button {Content="Keep my change",IsEnabled=available,CornerRadius=new CornerRadius(8),MinHeight=38,Background=new SolidColorBrush(Colors.DarkGreen),Foreground=new SolidColorBrush(Colors.White)};
+                discard.Click+=async (_,_)=>{
+                    if(!_connected||!_conflictRemotes.TryGetValue(item.Id,out var latest))return;
+                    _findings[item.Id]=latest;_conflictRemotes.Remove(item.Id);Render();await PersistAsync();
+                };
+                retain.Click+=async (_,_)=>{
+                    if(!_connected||!_findings.TryGetValue(item.Id,out var local)||!_conflictRemotes.TryGetValue(item.Id,out var latest))return;
+                    _findings[item.Id]=local with {BaseRevision=latest.Revision,Revision=checked(latest.Revision+1),Pending=true,Conflict=false};
+                    _conflictRemotes.Remove(item.Id);Render();await PersistAsync();await SyncAsync();
+                };
+                contents.Children.Add(discard);contents.Children.Add(retain);
+            }
+            else
+            {
+                contents.Children.Add(new TextBlock { Text=item.Pending?"Awaiting sync":"Synced",FontSize=12,Foreground=new SolidColorBrush(Colors.DarkSlateGray) });
+                var toggle = new Button { Content=item.Resolved?"Reopen":"Resolve",Tag=item.Id,CornerRadius=new CornerRadius(8),MinHeight=38,Background=new SolidColorBrush(item.Resolved?Colors.Gainsboro:Colors.DarkGreen),Foreground=new SolidColorBrush(item.Resolved?Colors.DarkSlateGray:Colors.White) };
+                toggle.Click += async (_,_) =>
+                {
+                    if(!_findings.TryGetValue(item.Id,out var current)||current.Conflict)return;
+                    _findings[item.Id]=current with {Resolved=!current.Resolved,Revision=checked(current.BaseRevision+1),Pending=true};
+                    Render();
+                    await PersistAsync();
+                    await SyncAsync();
+                };
+                contents.Children.Add(toggle);
+            }
             FindingsList.Children.Add(new Border {Child=contents,Background=new SolidColorBrush(Colors.WhiteSmoke),CornerRadius=new CornerRadius(12),Padding=new Thickness(16)});
         }
     }
-    private sealed record Finding(string Id,string Title,string Location,bool Resolved,long Revision,bool Pending,string Photo,bool Marked,int MarkX,int MarkY);
+    private sealed record Finding(string Id,string Title,string Location,bool Resolved,long Revision,bool Pending,string Photo,bool Marked,int MarkX,int MarkY,long BaseRevision=0,bool Conflict=false);
 }

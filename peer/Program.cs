@@ -100,14 +100,32 @@ sealed class Findings : Dynamic.IDynamicHandler
         }
         lock (_gate)
         {
-            if (_findings.TryGetValue(id, out var old) && incoming.Revision <= old.Revision)
-                return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, old.Revision);
+            var currentRevision = _findings.TryGetValue(id, out var old) ? old.Revision : 0;
+            var baseRevision = req.GetInt(10);
+            // Exact replay is idempotent even when a prior ACK was lost.
+            if (old is not null && incoming == old)
+            {
+                TraceAck(incoming.Revision,baseRevision,currentRevision,"replay");
+                return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, currentRevision).Set(3, 1L);
+            }
+            // Never overwrite another reviewer's update using a stale base.
+            if (baseRevision != currentRevision || currentRevision == long.MaxValue || incoming.Revision != currentRevision + 1)
+            {
+                TraceAck(incoming.Revision,baseRevision,currentRevision,"conflict");
+                return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, currentRevision).Set(3, 0L);
+            }
             // Serialize the commit: durable snapshot first, in-memory publication and ACK second.
             var next = new Dictionary<string, Finding>(_findings, StringComparer.Ordinal) { [id] = incoming };
             SaveSnapshot(next);
             _findings = next;
-            return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, incoming.Revision);
+            TraceAck(incoming.Revision,baseRevision,currentRevision,"accepted");
+            return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, incoming.Revision).Set(3, 1L);
         }
+    }
+    private static void TraceAck(long incoming,long basis,long current,string outcome)
+    {
+        if(Environment.GetEnvironmentVariable("PUNCHPEER_TRACE_REVISIONS")=="1")
+            Console.WriteLine($"Revision ACK: {outcome} incoming={incoming} base={basis} current={current}");
     }
     public void ServerStream(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.GenericMessage req, Dynamic.SendFn send)
     {
