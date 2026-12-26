@@ -8,4 +8,8 @@ message Finding {
   uint64 revision = 5;
 }
 message Ack { string id = 1; uint64 revision = 2; }
-service PunchPeer { rpc Upsert(Finding) returns (Ack); }
+message GetFinding { string id = 1; }
+service PunchPeer {
+  rpc Upsert(Finding) returns (Ack);
+  rpc Get(GetFinding) returns (Finding);
+}

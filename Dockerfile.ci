@@ -16,6 +16,15 @@ COPY contracts/ ./contracts/
 COPY peer-smoke/ ./peer-smoke/
 RUN protoc -I contracts --descriptor_set_out=/src/punch.desc contracts/punch.proto \
  && dotnet run --project peer-smoke/PeerSmoke.csproj -c Release -- /src/punch.desc
+FROM tools AS native-peer
+WORKDIR /src
+COPY contracts/ ./contracts/
+COPY peer/ ./peer/
+RUN protoc -I contracts --descriptor_set_out=/tmp/punch.desc contracts/punch.proto
+RUN case "$(uname -m)" in aarch64) arch=arm64;; x86_64) arch=x64;; *) exit 1;; esac \
+    && dotnet publish peer/Peer.csproj -c Release --self-contained true -r linux-$arch -o /native \
+    && cp /tmp/punch.desc /native/punch.desc
+
 FROM tools AS build
 WORKDIR /src
 RUN dotnet new unoapp -preset blank -platforms wasm -o PunchPeer
@@ -37,3 +46,15 @@ COPY tests/package.json .
 RUN npm install --ignore-scripts && npx playwright install --with-deps chromium
 COPY tests/smoke.mjs .
 RUN node smoke.mjs
+
+FROM test AS transport-test
+WORKDIR /app/tests
+COPY contracts/ /app/tests/contracts/
+COPY --from=native-peer /native/ /native/
+RUN npm install --ignore-scripts --save-exact grpc-dc@0.58.1 \
+ && apt-get update && apt-get install -y --no-install-recommends protobuf-compiler \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p generated \
+ && protoc --plugin=protoc-gen-grpc-dc-js=/app/tests/node_modules/.bin/protoc-gen-grpc-dc-js --grpc-dc-js_out=generated -I contracts contracts/punch.proto
+COPY tests/peer-e2e.mjs .
+RUN node peer-e2e.mjs
