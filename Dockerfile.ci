@@ -55,7 +55,7 @@ COPY --from=browser-tools /browser/node_modules /app/node_modules
 COPY --from=browser-tools /browser/generated /app/generated
 COPY --from=native-peer /native/ /native/
 COPY tools/serve.mjs tools/peer-bridge.mjs tools/run-peer.mjs /app/tools/
-RUN test -f /site/punchpeer-bridge.mjs && test -f /site/service-worker.js && test -f /site/manifest.webmanifest
+RUN mkdir -p /data && test -f /site/punchpeer-bridge.mjs && test -f /site/service-worker.js && test -f /site/manifest.webmanifest
 EXPOSE 8080 40000/udp
 CMD ["node","tools/run-peer.mjs"]
 

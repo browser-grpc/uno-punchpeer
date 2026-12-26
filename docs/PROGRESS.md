@@ -43,3 +43,7 @@ Approved temporary tunnel runs used only synthetic state. The first image lacked
 ## HTTPS attempt result
 
 The updated tunnel image and all isolated Docker CI checks passed. After the successful guarded HTTPS origin check and initial cold-browser timeout, two more allocation requests timed out at Cloudflare's Quick Tunnel API before any peer opened. The full external HTTPS UI journey is therefore **not green yet**. The temporary test containers were verified stopped. No host network settings changed, TLS verification remained enabled, and no production or private workspace was exposed. Retry only the opt-in target when Cloudflare allocation is available again.
+
+## Durable native review workspace (2026-12-26)
+
+Full Mac mini ARM64 Docker transport CI passed. In the expanded transport gate, two browser peers exchange a JPEG and normalized defect marker through the native GrpcDc 0.58.1 NuGet runtime. After closing both peers and terminating the native process, a fresh native process opens the same isolated snapshot and a fresh browser asserts identical photo, marker, resolved state and revision (4 RTCDataChannels, 21/21 frame directions); a stale revision is rejected. The normal two-Uno-UI offline/reconnect gate also passed (3 channels, 69/69 frames). Runtime defaults to a local disk snapshot, with optional Docker volume for container persistence. No public deployment, remote CI, or Cloudflare account changes.

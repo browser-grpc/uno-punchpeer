@@ -1,58 +1,19 @@
 import { chromium } from 'playwright';
-import { signalingHandler } from 'grpc-dc/signaling_server';
 import { createServer } from 'node:http';
-import { connect } from 'node:net';
-import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
-import { resolve, relative, sep } from 'node:path';
-import { createInterface } from 'node:readline';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { resolve, relative, sep, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
+import { startNativeBridge } from '../tools/peer-bridge.mjs';
 
-const native = spawn('/native/PunchPeer.Native',['/native/punch.desc'],{stdio:['ignore','pipe','inherit']});
-const lines = createInterface({input:native.stdout});
-const port = await new Promise((resolve,reject)=>{
-  const timer=setTimeout(()=>reject(Error('Native peer did not start')),15000);
-  native.once('exit',code=>{clearTimeout(timer);reject(Error('Native peer exited '+code));});
-  lines.on('line',line=>{console.log('[native]',line);if(line.startsWith('READY ')){clearTimeout(timer);resolve(Number(line.split(' ')[1]));}});
-});
-let dataChannels=0, incomingFrames=0, outgoingFrames=0;
-const sockets=new Set();
-const maxFrame=4*1024*1024;
-const signal=signalingHandler({serve(dc) {
-  // Forward opaque gRPC-DC frames only; the .NET package performs RPC dispatch.
-  dataChannels++;
-  const socket=connect({host:'127.0.0.1',port});
-  sockets.add(socket);
-  let pending=Buffer.alloc(0);
-  dc.binaryType='arraybuffer';
-  const close=()=>{sockets.delete(socket);socket.destroy();try{dc.close();}catch{}};
-  dc.addEventListener('message',event=>{
-    const bytes=Buffer.from(event.data ?? event);
-    if(!bytes.length || bytes.length>maxFrame){close();return;}
-    incomingFrames++;
-    const size=Buffer.alloc(4);size.writeUInt32BE(bytes.length);
-    socket.write(Buffer.concat([size,bytes]));
-  });
-  dc.addEventListener('close',close);
-  socket.on('data',chunk=>{
-    pending=Buffer.concat([pending,chunk]);
-    while(pending.length>=4){
-      const size=pending.readUInt32BE(0);
-      if(!size||size>maxFrame){close();return;}
-      if(pending.length<4+size)break;
-      const frame=pending.subarray(4,4+size);
-      pending=pending.subarray(4+size);
-      outgoingFrames++;
-      dc.send(new Uint8Array(frame));
-    }
-  });
-  socket.on('error',close);
-  socket.on('close',close);
-}}, {onError:e=>console.error('[signaling]',e)});
+// An isolated durable store, reused only across the two native processes in this test.
+const storeDir=await mkdtemp(join(tmpdir(),'punchpeer-durable-'));
+const storePath=join(storeDir,'findings.json');
+let bridge=await startNativeBridge({storePath});
 const roots={ '/grpc/':resolve('node_modules/grpc-dc'), '/gen/':resolve('generated') };
 const server=createServer(async(req,res)=>{
   try {
-    if (await signal(req,res)) return;
+    if (await bridge.handler(req,res)) return;
     const path=new URL(req.url,'http://localhost').pathname;
     if(path==='/'){res.writeHead(200,{'content-type':'text/html'});return res.end('<!doctype html><meta charset=utf-8><title>PunchPeer transport probe</title>');}
     for(const [prefix,root] of Object.entries(roots)){
@@ -81,9 +42,12 @@ async function openPeer(){
       import('/grpc/index.js'),import('/gen/punch_grpc_dc.js'),import('/gen/punch_pb.js')]);
     const channel=await httpSignalingChannel('/grpc-dc/signal',{connectTimeoutMs:30000});
     const client=new PunchPeerClient(channel);
+    const canvas=document.createElement('canvas');canvas.width=64;canvas.height=48;
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#d6ad83';ctx.fillRect(0,0,64,48);ctx.fillStyle='#205b4a';ctx.fillRect(12,12,40,8);
+    const photo=canvas.toDataURL('image/jpeg',0.7).split(',')[1];
     window.probe={
-      async upsert(status,revision){const ack=await client.upsert(new Finding({id:'P-42',title:'Guardrail',location:'Deck A',status,revision:BigInt(revision)}),{timeout:10000});return {id:ack.id,revision:String(ack.revision)};},
-      async get(){const f=await client.get(new GetFinding({id:'P-42'}),{timeout:10000});return {id:f.id,title:f.title,location:f.location,status:f.status,revision:String(f.revision)};},
+      async upsert(status,revision){const ack=await client.upsert(new Finding({id:'P-42',title:'Guardrail',location:'Deck A',status,revision:BigInt(revision),photoJpegBase64:photo,markPresent:1,markX:725,markY:400}),{timeout:10000});return {id:ack.id,revision:String(ack.revision)};},
+      async get(){const f=await client.get(new GetFinding({id:'P-42'}),{timeout:10000});return {id:f.id,title:f.title,location:f.location,status:f.status,revision:String(f.revision),photo:f.photoJpegBase64,mark:[f.markPresent,f.markX,f.markY]};},
       close(){channel.closeSignaling();}
     };
     return channel.dataChannel.readyState;
@@ -95,22 +59,34 @@ try{
   const a=await openPeer();
   const b=await openPeer();
   assert.deepEqual(await a.page.evaluate(()=>window.probe.upsert('open',1)),{id:'P-42',revision:'1'});
-  assert.deepEqual(await b.page.evaluate(()=>window.probe.get()),{id:'P-42',title:'Guardrail',location:'Deck A',status:'open',revision:'1'});
+  const evidence=await b.page.evaluate(()=>window.probe.get());
+  assert.deepEqual({...evidence,photo:undefined},{id:'P-42',title:'Guardrail',location:'Deck A',status:'open',revision:'1',mark:[1,725,400],photo:undefined});
+  assert(evidence.photo.length>0,'real JPEG evidence must cross transport');
   assert.deepEqual(await b.page.evaluate(()=>window.probe.upsert('resolved',2)),{id:'P-42',revision:'2'});
   assert.equal((await a.page.evaluate(()=>window.probe.get())).status,'resolved');
   assert.equal((await a.page.evaluate(()=>window.probe.upsert('open',1))).revision,'2','stale revision must not reopen newer finding');
   await b.page.evaluate(()=>window.probe.close());await b.context.close();
   const c=await openPeer();
   assert.equal((await c.page.evaluate(()=>window.probe.get())).revision,'2');
-  assert.equal(dataChannels,3);
-  assert(incomingFrames>0&&outgoingFrames>0);
-  console.log(`PASS: 3 real browser RTCDataChannels, two isolated peers exchanged findings via GrpcDc 0.58.1 NuGet native review peer; reconnect, stale revision, and ${incomingFrames}/${outgoingFrames} frame directions verified.`);
+  assert.equal(bridge.counters.dataChannels,3);
+  const firstCounters={...bridge.counters};
+  assert(firstCounters.incomingFrames>0&&firstCounters.outgoingFrames>0);
+  const beforeRestart=await c.page.evaluate(()=>window.probe.get());
+  assert.equal(beforeRestart.status,'resolved');assert.deepEqual(beforeRestart.mark,[1,725,400]);
   await a.page.evaluate(()=>window.probe.close());await c.page.evaluate(()=>window.probe.close());
-}catch(e){console.error('Transport counters',{dataChannels,incomingFrames,outgoingFrames});throw e;}
+  await a.context.close();await c.context.close();
+  // Terminate the native process and its channels. Fresh context and fresh native
+  // process must recover the exact JPEG, marker, and newer revision from disk.
+  await bridge.close();bridge=await startNativeBridge({storePath});
+  const d=await openPeer();
+  assert.deepEqual(await d.page.evaluate(()=>window.probe.get()),beforeRestart,'durable snapshot across native process restart');
+  assert.equal(bridge.counters.dataChannels,1);
+  console.log(`PASS: 4 real browser RTCDataChannels; NuGet native peer restart retained exact JPEG, marker, revision and state; stale update ignored; ${firstCounters.incomingFrames+bridge.counters.incomingFrames}/${firstCounters.outgoingFrames+bridge.counters.outgoingFrames} frame directions.`);
+  await d.page.evaluate(()=>window.probe.close());await d.context.close();
+}catch(e){console.error('Transport counters',bridge.counters);throw e;}
 finally{
   await browser.close();
-  for(const socket of sockets)socket.destroy();
-  await signal.closePeers();
+  await bridge.close();
   await new Promise(r=>server.close(r));
-  native.kill('SIGTERM');
+  await rm(storeDir,{recursive:true,force:true});
 }

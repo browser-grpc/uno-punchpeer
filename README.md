@@ -41,7 +41,7 @@ Open http://localhost:8080 for the local UI. The full transport/peer test runs b
 
 ## Design
 
-The protobuf contract in `contracts/punch.proto` defines findings and revision acknowledgements. The current project is independent of the generated grpc-dc repositories; the published NuGet package is restored, never vendored. The transport test generates typed browser stubs from the same contract and drives an actual native peer via WebRTC. Photo capture/import and single defect marker are implemented. Images are browser-canvas encoded as bounded 40,000-character JPEG payloads, without original metadata; the marker uses normalized coordinates. The verified responsive UI uses desktop side-by-side cards and a stacked phone layout, plus original app branding, icon and splash. The Playwright contexts explicitly use 1024×900 and 390×844 viewports; geometry assertions check the layouts. The test imports a synthetic photo, marks it with an actual canvas pointer click, receives and decodes it on the phone-sized browser, resolves it and retains it through offline reload. A keyboard-accessible center-marker option remains available. Next milestone: contest demo and optional HTTPS test. Current demo is a local unauthenticated workspace with an in-memory native review peer; browser findings and outbox are durable in IndexedDB. No production deployment or Internet exposure is implied.
+The protobuf contract in `contracts/punch.proto` defines findings and revision acknowledgements. The current project is independent of the generated grpc-dc repositories; the published NuGet package is restored, never vendored. The transport test generates typed browser stubs from the same contract and drives an actual native peer via WebRTC. Photo capture/import and single defect marker are implemented. Images are browser-canvas encoded as bounded 40,000-character JPEG payloads, without original metadata; the marker uses normalized coordinates. The verified responsive UI uses desktop side-by-side cards and a stacked phone layout, plus original app branding, icon and splash. The Playwright contexts explicitly use 1024×900 and 390×844 viewports; geometry assertions check the layouts. The test imports a synthetic photo, marks it with an actual canvas pointer click, receives and decodes it on the phone-sized browser, resolves it and retains it through offline reload. A keyboard-accessible center-marker option remains available. The contest demo is recorded and the optional HTTPS test remains separate. Current demo is a local unauthenticated workspace; browser findings and outbox are durable in IndexedDB. The native review peer now also supports a durable on-disk snapshot; the recording and isolated UI gate use synthetic in-memory fixture state. No production deployment or Internet exposure is implied.
 
 Apache-2.0, matching [grpc-dc](https://github.com/browser-grpc/grpc-over-datachannels).
 
@@ -74,3 +74,14 @@ docker rm punchpeer-demo
 ```
 
 The target records both actual Uno browser UIs during the same full E2E journey. FFmpeg trims startup and aligns the two recordings by their timestamps into one app-only silent H.264 MP4; the standalone screenshots are captured after the journey. The local recording passed and produced a 50.84-second 1414×900 video. Synthetic data only, no hosted demo; the MP4 is a review artifact, not checked into Git.
+
+## Durable native reviewer
+
+The local `run` target defaults to `/data/findings.json`. Use a dedicated Docker volume to preserve findings across container replacement, rather than relying on the container's writable layer:
+
+```sh
+docker build -f Dockerfile.ci --target run -t punchpeer:run .
+docker run --rm -p 127.0.0.1:8080:8080 -v punchpeer-review:/data punchpeer:run
+```
+
+Only one peer process should write a given workspace volume. Each accepted newer revision writes and flushes a temporary file in the same directory, atomically replaces the snapshot, and only then publishes the new state and acknowledges. The native transport CI opens four genuine browser WebRTC channels across two native processes and asserts that the original JPEG bytes, normalized marker, resolved status and latest revision survive process restart without relying on either original browser. Stale revisions are ignored. This verifies process restart recovery, not a full power-loss durability claim or production multi-writer deployment. Use synthetic findings for the unauthenticated local demo.

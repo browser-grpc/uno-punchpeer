@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Net;
 using System.Net.Sockets;
 using Grpcdc;
@@ -6,7 +6,7 @@ using Grpcdc;
 // The native review peer owns the state and consumes the published NuGet package.
 // The local WebRTC sidecar forwards one length-prefixed frame per DataChannel message.
 var model = Dynamic.ParseDescriptorSet(File.ReadAllBytes(args[0]));
-var handler = new Findings();
+var handler = new Findings(args.Length > 1 ? args[1] : null);
 var listener = new TcpListener(IPAddress.Loopback, 0);
 listener.Start();
 Console.WriteLine($"READY {((IPEndPoint)listener.LocalEndpoint).Port}");
@@ -22,7 +22,56 @@ sealed record Finding(string Id, string Title, string Location, string Status, l
 
 sealed class Findings : Dynamic.IDynamicHandler
 {
-    private readonly ConcurrentDictionary<string, Finding> _findings = new();
+    private readonly object _gate = new();
+    private readonly string? _storePath;
+    private Dictionary<string, Finding> _findings;
+
+    public Findings(string? storePath)
+    {
+        _storePath = string.IsNullOrWhiteSpace(storePath) ? null : Path.GetFullPath(storePath);
+        _findings = new(StringComparer.Ordinal);
+        if (_storePath is null) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(_storePath)!);
+        if (File.Exists(_storePath))
+        {
+            // Fail visibly on damaged state, rather than silently starting an empty site.
+            var saved = JsonSerializer.Deserialize<Finding[]>(File.ReadAllBytes(_storePath))
+                ?? throw new InvalidDataException("Invalid review workspace.");
+            _findings = saved.ToDictionary(f => f.Id, StringComparer.Ordinal);
+        }
+    }
+
+    private void SaveSnapshot(Dictionary<string, Finding> next)
+    {
+        if (_storePath is null) return;
+        var temp = _storePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temp, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+            }))
+            {
+                JsonSerializer.Serialize(stream, next.Values.OrderBy(f => f.Id, StringComparer.Ordinal).ToArray());
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temp, _storePath, overwrite: true);
+        }
+        catch (IOException)
+        {
+            throw new StatusException(Wire.CodeInternal, "Unable to save the review workspace.");
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new StatusException(Wire.CodeInternal, "Unable to save the review workspace.");
+        }
+        finally
+        {
+            // Only remove our own leftover temporary snapshot, never the committed file.
+            if (File.Exists(temp)) try { File.Delete(temp); } catch (IOException) {} catch (UnauthorizedAccessException) {}
+        }
+    }
     public Dynamic.GenericMessage Unary(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.GenericMessage req)
     {
         string id = req.GetString(1);
@@ -30,9 +79,12 @@ sealed class Findings : Dynamic.IDynamicHandler
             throw new StatusException(Wire.CodeInvalidArgument, "A finding ID is required.");
         if (method.Name == "Get")
         {
-            if (!_findings.TryGetValue(id, out var existing))
-                throw new StatusException(Wire.CodeNotFound, "Finding not found.");
-            return new Dynamic.GenericMessage(method.Output).Set(1, existing.Id).Set(2, existing.Title).Set(3, existing.Location).Set(4, existing.Status).Set(5, existing.Revision).Set(6, existing.Photo).Set(7, existing.MarkPresent).Set(8, existing.MarkX).Set(9, existing.MarkY);
+            lock (_gate)
+            {
+                if (!_findings.TryGetValue(id, out var existing))
+                    throw new StatusException(Wire.CodeNotFound, "Finding not found.");
+                return new Dynamic.GenericMessage(method.Output).Set(1, existing.Id).Set(2, existing.Title).Set(3, existing.Location).Set(4, existing.Status).Set(5, existing.Revision).Set(6, existing.Photo).Set(7, existing.MarkPresent).Set(8, existing.MarkX).Set(9, existing.MarkY);
+            }
         }
         var incoming = new Finding(id, req.GetString(2), req.GetString(3), req.GetString(4), req.GetInt(5),req.GetString(6),req.GetInt(7),req.GetInt(8),req.GetInt(9));
         if (string.IsNullOrWhiteSpace(incoming.Title) || incoming.Title.Length > 256 ||
@@ -46,13 +98,23 @@ sealed class Findings : Dynamic.IDynamicHandler
             try{var bytes=Convert.FromBase64String(incoming.Photo);if(bytes.Length<4 || bytes[0]!=0xff || bytes[1]!=0xd8) throw new FormatException();}
             catch(FormatException){throw new StatusException(Wire.CodeInvalidArgument,"Photo must be a bounded JPEG.");}
         }
-        var accepted = _findings.AddOrUpdate(id, incoming, (_, old) => incoming.Revision > old.Revision ? incoming : old);
-        return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, accepted.Revision);
+        lock (_gate)
+        {
+            if (_findings.TryGetValue(id, out var old) && incoming.Revision <= old.Revision)
+                return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, old.Revision);
+            // Serialize the commit: durable snapshot first, in-memory publication and ACK second.
+            var next = new Dictionary<string, Finding>(_findings, StringComparer.Ordinal) { [id] = incoming };
+            SaveSnapshot(next);
+            _findings = next;
+            return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, incoming.Revision);
+        }
     }
     public void ServerStream(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.GenericMessage req, Dynamic.SendFn send)
     {
         if (method.Name != "List") throw new NotSupportedException();
-        foreach (var f in _findings.Values.OrderBy(f => f.Id, StringComparer.Ordinal))
+        Finding[] snapshot;
+        lock (_gate) snapshot = _findings.Values.OrderBy(f => f.Id, StringComparer.Ordinal).ToArray();
+        foreach (var f in snapshot)
             send(new Dynamic.GenericMessage(method.Output).Set(1, f.Id).Set(2, f.Title).Set(3, f.Location).Set(4, f.Status).Set(5,f.Revision).Set(6,f.Photo).Set(7,f.MarkPresent).Set(8,f.MarkX).Set(9,f.MarkY));
     }
     public Dynamic.GenericMessage ClientStream(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.RecvFn recv) => throw new NotSupportedException();
