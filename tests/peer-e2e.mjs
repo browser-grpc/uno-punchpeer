@@ -1,5 +1,6 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, relative, sep, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -8,8 +9,10 @@ import { startNativeBridge } from '../tools/peer-bridge.mjs';
 
 // An isolated durable store, reused only across the two native processes in this test.
 const storeDir=await mkdtemp(join(tmpdir(),'punchpeer-durable-'));
-const storePath=join(storeDir,'findings.json');
-let bridge=await startNativeBridge({storePath});
+const repositoryPath=join(storeDir,'workspace.git');
+const checkpointInterval=2; // deliberately tiny only for the CI fixture
+const git=(...args)=>execFileSync('git',['--git-dir='+repositoryPath,...args],{encoding:'utf8'}).trim();
+let bridge=await startNativeBridge({repositoryPath,checkpointInterval});
 const roots={ '/grpc/':resolve('node_modules/grpc-dc'), '/gen/':resolve('generated') };
 const server=createServer(async(req,res)=>{
   try {
@@ -73,17 +76,33 @@ try{
   assert.equal(bridge.counters.dataChannels,3);
   const firstCounters={...bridge.counters};
   assert(firstCounters.incomingFrames>0&&firstCounters.outgoingFrames>0);
+  assert.deepEqual(await c.page.evaluate(()=>window.probe.upsert('resolved',3)),{id:'P-42',revision:'3',accepted:1});
   const beforeRestart=await c.page.evaluate(()=>window.probe.get());
+  assert.equal(beforeRestart.revision,'3');
+  // One commit per accepted mutation only; exact replay and conflicts create no commits.
+  assert.equal(git('rev-list','--count','refs/heads/workspace'),'3');
+  const commits=git('rev-list','--reverse','--first-parent','refs/heads/workspace').split('\n');
+  const names=commit=>git('ls-tree','--name-only',commit).split('\n');
+  assert.deepEqual(names(commits[0]),['event.pb','photo.jpg']);
+  assert.deepEqual(names(commits[1]),['checkpoint.pb','event.pb','photo.jpg']);
+  assert.deepEqual(names(commits[2]),['event.pb','photo.jpg']);
+  const photoOids=commits.map(commit=>git('rev-parse',commit+':photo.jpg'));assert.equal(new Set(photoOids).size,1,'unchanged JPEG must use one Git blob');
+  assert(Number(git('cat-file','-s',commits[2]+':event.pb'))<512,'event is metadata protobuf rather than embedded JPEG');
+  assert.equal(git('remote'),'','journal must not have a remote');
   assert.equal(beforeRestart.status,'resolved');assert.deepEqual(beforeRestart.mark,[1,725,400]);
   await a.page.evaluate(()=>window.probe.close());await c.page.evaluate(()=>window.probe.close());
   await a.context.close();await c.context.close();
   // Terminate the native process and its channels. Fresh context and fresh native
   // process must recover the exact JPEG, marker, and newer revision from disk.
-  await bridge.close();bridge=await startNativeBridge({storePath});
+  await bridge.close();bridge=await startNativeBridge({repositoryPath,checkpointInterval});
   const d=await openPeer();
-  assert.deepEqual(await d.page.evaluate(()=>window.probe.get()),beforeRestart,'durable snapshot across native process restart');
+  assert.deepEqual(await d.page.evaluate(()=>window.probe.get()),beforeRestart,'protobuf checkpoint plus journal event replay across native process restart');
   assert.equal(bridge.counters.dataChannels,1);
-  console.log(`PASS: 4 real browser RTCDataChannels; NuGet native peer restart retained exact JPEG, marker, revision and state; stale update ignored; ${firstCounters.incomingFrames+bridge.counters.incomingFrames}/${firstCounters.outgoingFrames+bridge.counters.outgoingFrames} frame directions.`);
+  assert.deepEqual(await d.page.evaluate(()=>window.probe.upsert('open',4)),{id:'P-42',revision:'4',accepted:1});
+  assert.equal(git('rev-list','--count','refs/heads/workspace'),'4');
+  assert.deepEqual(names(git('rev-parse','refs/heads/workspace')),['checkpoint.pb','event.pb','photo.jpg']);
+  git('fsck','--full','--no-dangling');
+  console.log(`PASS: 4 real browser RTCDataChannels; Git branch event log, sparse protobuf checkpoints, deduplicated JPEG, restart replay and append verified; stale update ignored; ${firstCounters.incomingFrames+bridge.counters.incomingFrames}/${firstCounters.outgoingFrames+bridge.counters.outgoingFrames} frame directions.`);
   await d.page.evaluate(()=>window.probe.close());await d.context.close();
 }catch(e){console.error('Transport counters',bridge.counters);throw e;}
 finally{

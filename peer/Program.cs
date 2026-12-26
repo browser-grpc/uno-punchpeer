@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Net;
 using System.Net.Sockets;
 using Grpcdc;
@@ -6,7 +5,7 @@ using Grpcdc;
 // The native review peer owns the state and consumes the published NuGet package.
 // The local WebRTC sidecar forwards one length-prefixed frame per DataChannel message.
 var model = Dynamic.ParseDescriptorSet(File.ReadAllBytes(args[0]));
-var handler = new Findings(args.Length > 1 ? args[1] : null);
+var handler = new Findings(args.Length > 1 ? args[1] : null, args.Length > 2 ? int.Parse(args[2]) : 100);
 var listener = new TcpListener(IPAddress.Loopback, 0);
 listener.Start();
 Console.WriteLine($"READY {((IPEndPoint)listener.LocalEndpoint).Port}");
@@ -23,54 +22,13 @@ sealed record Finding(string Id, string Title, string Location, string Status, l
 sealed class Findings : Dynamic.IDynamicHandler
 {
     private readonly object _gate = new();
-    private readonly string? _storePath;
+    private readonly GitJournal? _journal;
     private Dictionary<string, Finding> _findings;
 
-    public Findings(string? storePath)
+    public Findings(string? repositoryPath,int checkpointInterval)
     {
-        _storePath = string.IsNullOrWhiteSpace(storePath) ? null : Path.GetFullPath(storePath);
-        _findings = new(StringComparer.Ordinal);
-        if (_storePath is null) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(_storePath)!);
-        if (File.Exists(_storePath))
-        {
-            // Fail visibly on damaged state, rather than silently starting an empty site.
-            var saved = JsonSerializer.Deserialize<Finding[]>(File.ReadAllBytes(_storePath))
-                ?? throw new InvalidDataException("Invalid review workspace.");
-            _findings = saved.ToDictionary(f => f.Id, StringComparer.Ordinal);
-        }
-    }
-
-    private void SaveSnapshot(Dictionary<string, Finding> next)
-    {
-        if (_storePath is null) return;
-        var temp = _storePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var stream = new FileStream(temp, new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
-                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
-            }))
-            {
-                JsonSerializer.Serialize(stream, next.Values.OrderBy(f => f.Id, StringComparer.Ordinal).ToArray());
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(temp, _storePath, overwrite: true);
-        }
-        catch (IOException)
-        {
-            throw new StatusException(Wire.CodeInternal, "Unable to save the review workspace.");
-        }
-        catch (UnauthorizedAccessException)
-        {
-            throw new StatusException(Wire.CodeInternal, "Unable to save the review workspace.");
-        }
-        finally
-        {
-            // Only remove our own leftover temporary snapshot, never the committed file.
-            if (File.Exists(temp)) try { File.Delete(temp); } catch (IOException) {} catch (UnauthorizedAccessException) {}
-        }
+        _journal=string.IsNullOrWhiteSpace(repositoryPath)?null:new GitJournal(repositoryPath,checkpointInterval);
+        _findings=_journal is null ? new(StringComparer.Ordinal) : new(_journal.Recovered,StringComparer.Ordinal);
     }
     public Dynamic.GenericMessage Unary(Endpoint.CallContext ctx, Dynamic.MethodModel method, Dynamic.GenericMessage req)
     {
@@ -114,10 +72,11 @@ sealed class Findings : Dynamic.IDynamicHandler
                 TraceAck(incoming.Revision,baseRevision,currentRevision,"conflict");
                 return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, currentRevision).Set(3, 0L);
             }
-            // Serialize the commit: durable snapshot first, in-memory publication and ACK second.
-            var next = new Dictionary<string, Finding>(_findings, StringComparer.Ordinal) { [id] = incoming };
-            SaveSnapshot(next);
-            _findings = next;
+            // Publish the linear Git event first, then update memory and acknowledge.
+            try { _journal?.Append(incoming,baseRevision); }
+            catch(IOException) { throw new StatusException(Wire.CodeInternal,"Unable to commit the review workspace."); }
+            catch(UnauthorizedAccessException) { throw new StatusException(Wire.CodeInternal,"Unable to commit the review workspace."); }
+            _findings[id]=incoming;
             TraceAck(incoming.Revision,baseRevision,currentRevision,"accepted");
             return new Dynamic.GenericMessage(method.Output).Set(1, id).Set(2, incoming.Revision).Set(3, 1L);
         }

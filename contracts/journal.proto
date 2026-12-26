@@ -1,0 +1,28 @@
+syntax = "proto3";
+package punchpeer.persistence;
+option csharp_namespace = "PunchPeer.Persistence";
+
+// Durable local event format, intentionally independent of RPC wire replies.
+// The photo is a raw, content-addressed Git blob, not repeated base64 in events.
+message FindingVersion {
+  string id = 1;
+  string title = 2;
+  string location = 3;
+  string status = 4;
+  uint64 revision = 5;
+  uint64 base_revision = 6;
+  string photo_oid = 7;
+  uint32 mark_present = 8;
+  uint32 mark_x = 9;
+  uint32 mark_y = 10;
+}
+message WorkspaceEvent {
+  uint32 schema_version = 1;
+  uint64 sequence = 2;
+  FindingVersion finding = 3;
+}
+message WorkspaceCheckpoint {
+  uint32 schema_version = 1;
+  uint64 sequence = 2;
+  repeated FindingVersion findings = 3;
+}

@@ -6,5 +6,5 @@
     <Nullable>enable</Nullable>
     <AssemblyName>PunchPeer.Native</AssemblyName>
   </PropertyGroup>
-  <ItemGroup><PackageReference Include="GrpcDc" Version="0.58.1" /></ItemGroup>
+  <ItemGroup><PackageReference Include="GrpcDc" Version="0.58.1" /><PackageReference Include="Google.Protobuf" Version="3.37.1" /></ItemGroup>
 </Project>

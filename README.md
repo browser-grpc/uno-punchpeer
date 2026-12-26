@@ -41,7 +41,7 @@ Open http://localhost:8080 for the local UI. The full transport/peer test runs b
 
 ## Design
 
-The protobuf contract in `contracts/punch.proto` defines findings and revision acknowledgements. The current project is independent of the generated grpc-dc repositories; the published NuGet package is restored, never vendored. The transport test generates typed browser stubs from the same contract and drives an actual native peer via WebRTC. Photo capture/import and single defect marker are implemented. Images are browser-canvas encoded as bounded 40,000-character JPEG payloads, without original metadata; the marker uses normalized coordinates. The verified responsive UI uses desktop side-by-side cards and a stacked phone layout, plus original app branding, icon and splash. The Playwright contexts explicitly use 1024×900 and 390×844 viewports; geometry assertions check the layouts. The test imports a synthetic photo, marks it with an actual canvas pointer click, receives and decodes it on the phone-sized browser, resolves it and retains it through offline reload. A keyboard-accessible center-marker option remains available. The contest demo is recorded and the optional HTTPS test remains separate. Current demo is a local unauthenticated workspace; browser findings and outbox are durable in IndexedDB. The native review peer now also supports a durable on-disk snapshot; the recording and isolated UI gate use synthetic in-memory fixture state. No production deployment or Internet exposure is implied.
+The protobuf contract in `contracts/punch.proto` defines findings and revision acknowledgements. The current project is independent of the generated grpc-dc repositories; the published NuGet package is restored, never vendored. The transport test generates typed browser stubs from the same contract and drives an actual native peer via WebRTC. Photo capture/import and single defect marker are implemented. Images are browser-canvas encoded as bounded 40,000-character JPEG payloads, without original metadata; the marker uses normalized coordinates. The verified responsive UI uses desktop side-by-side cards and a stacked phone layout, plus original app branding, icon and splash. The Playwright contexts explicitly use 1024×900 and 390×844 viewports; geometry assertions check the layouts. The test imports a synthetic photo, marks it with an actual canvas pointer click, receives and decodes it on the phone-sized browser, resolves it and retains it through offline reload. A keyboard-accessible center-marker option remains available. The contest demo is recorded and the optional HTTPS test remains separate. Current demo is a local unauthenticated workspace; browser findings and outbox are durable in IndexedDB. The native review peer uses a local Git/protobuf event journal; the recording and isolated UI gate use synthetic in-memory fixture state. No production deployment or Internet exposure is implied.
 
 Apache-2.0, matching [grpc-dc](https://github.com/browser-grpc/grpc-over-datachannels).
 
@@ -75,16 +75,24 @@ docker rm punchpeer-demo
 
 The target records both actual Uno browser UIs during the same full E2E journey. FFmpeg trims startup and aligns the two recordings by their timestamps into one app-only silent H.264 MP4; the standalone screenshots are captured after the journey. The local recording passed and produced a 50.84-second 1414×900 video. Synthetic data only, no hosted demo; the MP4 is a review artifact, not checked into Git.
 
-## Durable native reviewer
+## Durable native reviewer: Git as the event log
 
-The local `run` target defaults to `/data/findings.json`. Use a dedicated Docker volume to preserve findings across container replacement, rather than relying on the container's writable layer:
+The local `run` target defaults to a bare repository at `/data/workspace.git`. Use a dedicated Docker volume to retain it across container replacement:
 
 ```sh
 docker build -f Dockerfile.ci --target run -t punchpeer:run .
 docker run --rm -p 127.0.0.1:8080:8080 -v punchpeer-review:/data punchpeer:run
 ```
 
-Only one peer process should write a given workspace volume. Each accepted newer revision writes and flushes a temporary file in the same directory, atomically replaces the snapshot, and only then publishes the new state and acknowledges. The native transport CI opens four genuine browser WebRTC channels across two native processes and asserts that the original JPEG bytes, normalized marker, resolved status and latest revision survive process restart without relying on either original browser. Stale bases are rejected rather than overwriting newer reviewer changes; exact idempotent replay is acknowledged. This verifies process restart recovery, not a full power-loss durability claim or production multi-writer deployment. Use synthetic findings for the unauthenticated local demo.
+- `refs/heads/workspace` is a linear commit chain, one accepted event per commit. Exact replays and conflicts do **not** create commits. `event.pb` encodes the versioned finding metadata and optimistic base revision from `contracts/journal.proto`. The JPEG is a raw Git blob, referenced by object ID and retained as `photo.jpg` in the event tree. Repeated status edits reuse the same object rather than embedding another base64 photo.
+- `checkpoint.pb` exists only at the checkpoint boundary; default **100 accepted events**, configurable via `PUNCHPEER_CHECKPOINT_INTERVAL` (1–10,000). Restart recovers from the newest checkpoint, replays following events and reconstructs evidence blobs. With a constant interval of 100, at most 99 subsequent event payloads need replay; Git commit metadata is traversed to locate the checkpoint. CI intentionally uses interval 2.
+- Blob and commit objects are written before Git's compare-and-swap `update-ref` advances the branch, and only then is in-memory state published and the RPC acknowledged. The process configures Git's committed-object/ref fsync setting. Only one writer process should use each repository; no remotes or pushes of findings. This verifies process-restart recovery, not a power-loss or adversarial multi-writer guarantee.
+- The native Docker build runs `protoc --csharp_out` for the versioned persistence schema and restores the official Google.Protobuf 3.37.1 runtime. The RPC schema remains `contracts/punch.proto`, with the published GrpcDc NuGet peer and browser runtime unchanged.
+- `PUNCHPEER_REPOSITORY` overrides the local bare repository path. The prior JSON workspace format is not silently migrated or deleted: if a legacy workspace is detected before opening a new Git journal, startup fails with a clear message. Use a fresh synthetic workspace for this prototype or arrange an explicit migration.
+
+The transport gate opens four real browser WebRTC channels across two native peer processes, verifies three accepted events before restart, one sparse checkpoint, identical JPEG object IDs across revisions, rejection of stale writes without commits, exact state after checkpoint + event replay, a fourth event/checkpoint after restart, no remotes, and `git fsck --full`.
+
+See [Git atomic update-ref documentation](https://git-scm.com/docs/git-update-ref) and [Google.Protobuf](https://www.nuget.org/packages/Google.Protobuf/3.37.1).
 
 ## Concurrent offline edits
 

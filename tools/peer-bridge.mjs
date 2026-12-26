@@ -5,8 +5,8 @@ import { createInterface } from 'node:readline';
 
 // Local signaling and opaque DataChannel-to-TCP forwarding. No RPC payload
 // decoding here: the native C# process dispatches through the GrpcDc NuGet package.
-export async function startNativeBridge({advertiseIp, udpPort,storePath}={}){
-  const native=spawn('/native/PunchPeer.Native',['/native/punch.desc',...(storePath?[storePath]:[])],{stdio:['ignore','pipe','inherit']});
+export async function startNativeBridge({advertiseIp, udpPort,repositoryPath,checkpointInterval=100}={}){
+  const native=spawn('/native/PunchPeer.Native',['/native/punch.desc',...(repositoryPath?[repositoryPath,String(checkpointInterval)]:[])],{stdio:['ignore','pipe','inherit']});
   const lines=createInterface({input:native.stdout});
   const port=await new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(Error('Native peer did not start')),15000);
