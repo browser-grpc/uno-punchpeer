@@ -8,7 +8,9 @@ internal static partial class BrowserTransport
     [JSImport("disconnect","punchpeer")]
     internal static partial void Disconnect();
     [JSImport("upsert","punchpeer")]
-    internal static partial Task<string> UpsertAsync(string id,string title,string location,string status,string revision);
+    internal static partial Task<string> UpsertAsync(string id,string title,string location,string status,string revision,string photo,int markPresent,int markX,int markY);
+    [JSImport("pickPhoto","punchpeer")]
+    internal static partial Task<string> PickPhotoAsync();
     [JSImport("loadDrafts","punchpeer")]
     internal static partial Task<string> LoadDraftsAsync();
     [JSImport("saveDrafts","punchpeer")]

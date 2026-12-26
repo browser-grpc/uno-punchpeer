@@ -6,6 +6,10 @@ message Finding {
   string location = 3;
   string status = 4;
   uint64 revision = 5;
+  string photo_jpeg_base64 = 6;
+  uint32 mark_present = 7;
+  uint32 mark_x = 8; // normalized 0–1000
+  uint32 mark_y = 9; // normalized 0–1000
 }
 message Ack { string id = 1; uint64 revision = 2; }
 message GetFinding { string id = 1; }

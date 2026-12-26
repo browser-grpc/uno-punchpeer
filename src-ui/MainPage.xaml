@@ -23,6 +23,18 @@
                     <TextBlock Text="New finding" FontSize="22" FontWeight="SemiBold" Foreground="#10251F"/>
                     <TextBox x:Name="TitleInput" AutomationProperties.AutomationId="FindingTitle" Header="What needs attention?" PlaceholderText="e.g. Loose handrail" MaxLength="256"/>
                     <TextBox x:Name="LocationInput" AutomationProperties.AutomationId="FindingLocation" Header="Where?" PlaceholderText="e.g. Level 2 stairwell" MaxLength="256"/>
+                    <StackPanel Spacing="8">
+                        <Button x:Name="PhotoButton" Content="Add photo" Click="Photo_Click"/>
+                        <TextBlock x:Name="PhotoStatus" Text="Optional optimized evidence photo" TextWrapping="Wrap"/>
+                        <Viewbox x:Name="DraftPhotoView" MaxWidth="380" MaxHeight="285" Stretch="Uniform" Visibility="Collapsed">
+                            <Grid x:Name="DraftPhotoGrid" Width="320" Height="240" PointerPressed="DraftPhoto_PointerPressed" Background="#10251F">
+                                <Image x:Name="DraftPhoto" Stretch="Fill" AutomationProperties.Name="Finding photo preview"/>
+                                <Canvas x:Name="DraftMarkers" IsHitTestVisible="False"/>
+                            </Grid>
+                        </Viewbox>
+                        <Button x:Name="MarkCenterButton" Content="Mark center" Click="MarkCenter_Click" Visibility="Collapsed"/>
+                        <Button x:Name="RemovePhotoButton" Content="Remove photo" Click="RemovePhoto_Click" Visibility="Collapsed"/>
+                    </StackPanel>
                     <Button AutomationProperties.AutomationId="AddFinding" Content="Add finding" Click="AddFinding_Click" HorizontalAlignment="Stretch"/>
                 </StackPanel>
             </Border>

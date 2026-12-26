@@ -2,6 +2,9 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Storage.Streams;
 using System.Globalization;
 using System.Text.Json;
 namespace PunchPeer;
@@ -14,6 +17,10 @@ public sealed partial class MainPage : Page
     private bool _durable;
     private int _connectionVersion;
     private string _rendered = "";
+    private string _draftPhoto="";
+    private bool _draftMarked;
+    private int _draftX,_draftY;
+    private string? _persistedJson;
     public MainPage()
     {
         InitializeComponent();
@@ -35,12 +42,15 @@ public sealed partial class MainPage : Page
             await BrowserTransport.InitializeAsync();
             _initialized = true;
             string json = await BrowserTransport.LoadDraftsAsync();
+            _persistedJson=json;
             using var saved = JsonDocument.Parse(json);
             foreach (var obj in saved.RootElement.EnumerateArray())
             {
                 var f = new Finding(obj.GetProperty("id").GetString()!,obj.GetProperty("title").GetString()!,
                     obj.GetProperty("location").GetString()!,obj.GetProperty("resolved").GetBoolean(),
-                    obj.GetProperty("revision").GetInt64(),obj.GetProperty("pending").GetBoolean());
+                    obj.GetProperty("revision").GetInt64(),obj.GetProperty("pending").GetBoolean(),
+                    obj.TryGetProperty("photo",out var photo)?photo.GetString()??"":"",obj.TryGetProperty("marked",out var marked)&&marked.GetBoolean(),
+                    obj.TryGetProperty("markX",out var x)?x.GetInt32():0,obj.TryGetProperty("markY",out var y)?y.GetInt32():0);
                 if(!_findings.TryGetValue(f.Id,out var current) || f.Revision>current.Revision)_findings[f.Id]=f;
             }
             _durable=true;
@@ -69,11 +79,15 @@ public sealed partial class MainPage : Page
                     writer.WriteStartObject();
                     writer.WriteString("id",f.Id);writer.WriteString("title",f.Title);writer.WriteString("location",f.Location);
                     writer.WriteBoolean("resolved",f.Resolved);writer.WriteNumber("revision",f.Revision);writer.WriteBoolean("pending",f.Pending);
+                    writer.WriteString("photo",f.Photo);writer.WriteBoolean("marked",f.Marked);writer.WriteNumber("markX",f.MarkX);writer.WriteNumber("markY",f.MarkY);
                     writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
             }
-            await BrowserTransport.SaveDraftsAsync(System.Text.Encoding.UTF8.GetString(buffer.ToArray()));
+            var json=System.Text.Encoding.UTF8.GetString(buffer.ToArray());
+            if(json==_persistedJson)return;
+            await BrowserTransport.SaveDraftsAsync(json);
+            _persistedJson=json;
         }
         catch(Exception){_durable=false;SetStatus(OfflineText,"Unable to save locally • keep this tab open");}
     }
@@ -118,9 +132,10 @@ public sealed partial class MainPage : Page
         var title = TitleInput.Text.Trim();
         var location = LocationInput.Text.Trim();
         if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(location)) return;
-        var item = new Finding(Guid.NewGuid().ToString("N"),title,location,false,1,true);
+        var item = new Finding(Guid.NewGuid().ToString("N"),title,location,false,1,true,_draftPhoto,_draftMarked,_draftX,_draftY);
         _findings.Add(item.Id,item);
         TitleInput.Text = ""; LocationInput.Text = "";
+        ClearPhoto();
         Render();
         await PersistAsync();
         await SyncAsync();
@@ -134,7 +149,7 @@ public sealed partial class MainPage : Page
         {
             foreach (var item in _findings.Values.Where(f=>f.Pending).ToList())
             {
-                var ack = await BrowserTransport.UpsertAsync(item.Id,item.Title,item.Location,item.Resolved?"resolved":"open",item.Revision.ToString(CultureInfo.InvariantCulture));
+                var ack = await BrowserTransport.UpsertAsync(item.Id,item.Title,item.Location,item.Resolved?"resolved":"open",item.Revision.ToString(CultureInfo.InvariantCulture),item.Photo,item.Marked?1:0,item.MarkX,item.MarkY);
                 if (version != _connectionVersion) return;
                 if (_findings.TryGetValue(item.Id,out var current) && current.Revision == item.Revision
                     && long.Parse(ack,CultureInfo.InvariantCulture) >= item.Revision)
@@ -147,7 +162,8 @@ public sealed partial class MainPage : Page
             {
                 var remote = new Finding(obj.GetProperty("id").GetString()!,obj.GetProperty("title").GetString()!,
                     obj.GetProperty("location").GetString()!,obj.GetProperty("status").GetString()=="resolved",
-                    long.Parse(obj.GetProperty("revision").GetString()!,CultureInfo.InvariantCulture),false);
+                    long.Parse(obj.GetProperty("revision").GetString()!,CultureInfo.InvariantCulture),false,
+                    obj.GetProperty("photo").GetString()??"",obj.GetProperty("markPresent").GetInt32()==1,obj.GetProperty("markX").GetInt32(),obj.GetProperty("markY").GetInt32());
                 if (!_findings.TryGetValue(remote.Id,out var current)
                     || remote.Revision > current.Revision
                     || (remote.Revision == current.Revision && !current.Pending))
@@ -163,10 +179,70 @@ public sealed partial class MainPage : Page
         }
         finally { _syncing = false; }
     }
+    private async void Photo_Click(object sender,RoutedEventArgs args)
+    {
+        if(!_initialized){SetStatus(PhotoStatus,"Photo tools are still loading");return;}
+        try
+        {
+            string jpeg=await BrowserTransport.PickPhotoAsync();
+            if(string.IsNullOrEmpty(jpeg))return;
+            _draftPhoto=jpeg;_draftMarked=false;_draftX=_draftY=0;
+            DraftMarkers.Children.Clear();
+            await SetImageAsync(DraftPhoto,jpeg);
+            DraftPhotoView.Visibility=Visibility.Visible;
+            MarkCenterButton.Visibility=Visibility.Visible;
+            RemovePhotoButton.Visibility=Visibility.Visible;
+            SetStatus(PhotoStatus,"Photo ready • tap image to mark defect");
+        }
+        catch(Exception){ClearPhoto();SetStatus(PhotoStatus,"Unable to import image; select a smaller supported photo");}
+    }
+    private void DraftPhoto_PointerPressed(object sender,Microsoft.UI.Xaml.Input.PointerRoutedEventArgs args)
+    {
+        if(string.IsNullOrEmpty(_draftPhoto))return;
+        var point=args.GetCurrentPoint(DraftPhotoGrid).Position;
+        MarkPhoto((int)Math.Round(point.X/320*1000),(int)Math.Round(point.Y/240*1000));
+    }
+    private void MarkCenter_Click(object sender,RoutedEventArgs args)=>MarkPhoto(500,500);
+    private void MarkPhoto(int x,int y)
+    {
+        if(string.IsNullOrEmpty(_draftPhoto))return;
+        _draftMarked=true;_draftX=Math.Clamp(x,0,1000);_draftY=Math.Clamp(y,0,1000);
+        DrawMarker(DraftMarkers,_draftX,_draftY);
+        SetStatus(PhotoStatus,"Photo ready • defect marked");
+    }
+    private void RemovePhoto_Click(object sender,RoutedEventArgs args)=>ClearPhoto();
+    private void ClearPhoto()
+    {
+        _draftPhoto="";_draftMarked=false;_draftX=_draftY=0;
+        DraftPhoto.Source=null;DraftMarkers.Children.Clear();
+        DraftPhotoView.Visibility=Visibility.Collapsed;MarkCenterButton.Visibility=Visibility.Collapsed;RemovePhotoButton.Visibility=Visibility.Collapsed;
+        SetStatus(PhotoStatus,"Optional optimized evidence photo");
+    }
+    private static async Task SetImageAsync(Image image,string jpeg)
+    {
+        var bits=Convert.FromBase64String(jpeg);
+        using var memory=new System.IO.MemoryStream(bits,false);
+        using var stream=memory.AsRandomAccessStream();
+        var bitmap=new BitmapImage();
+        await bitmap.SetSourceAsync(stream);
+        image.Source=bitmap;
+    }
+    private static async Task ShowEvidenceAsync(Image image,string jpeg,TextBlock evidenceLabel,bool marked)
+    {
+        try{await SetImageAsync(image,jpeg);SetStatus(evidenceLabel,marked?"Photo evidence • marked defect":"Photo evidence");}
+        catch(Exception){image.Visibility=Visibility.Collapsed;SetStatus(evidenceLabel,"Photo could not decode");}
+    }
+    private static void DrawMarker(Canvas canvas,int x,int y)
+    {
+        canvas.Children.Clear();
+        var dot=new Ellipse{Width=22,Height=22,Fill=new SolidColorBrush(Colors.OrangeRed),Stroke=new SolidColorBrush(Colors.White),StrokeThickness=3};
+        Canvas.SetLeft(dot,Math.Clamp(x*320.0/1000-11,0,298));Canvas.SetTop(dot,Math.Clamp(y*240.0/1000-11,0,218));
+        canvas.Children.Add(dot);
+    }
     private void Render()
     {
         var list=_findings.Values.OrderBy(f=>f.Title,StringComparer.Ordinal).ThenBy(f=>f.Id,StringComparer.Ordinal).ToList();
-        var signature=string.Join("|",list.Select(f=>$"{f.Id}:{f.Title}:{f.Location}:{f.Revision}:{f.Resolved}:{f.Pending}"));
+        var signature=string.Join("|",list.Select(f=>$"{f.Id}:{f.Title}:{f.Location}:{f.Revision}:{f.Resolved}:{f.Pending}:{f.Photo.Length}:{f.Marked}:{f.MarkX}:{f.MarkY}"));
         if(signature==_rendered)return;
         _rendered=signature;
         FindingsList.Children.Clear();
@@ -176,6 +252,19 @@ public sealed partial class MainPage : Page
             var contents = new StackPanel { Spacing=8 };
             contents.Children.Add(new TextBlock { Text=item.Title,FontSize=18,FontWeight=Microsoft.UI.Text.FontWeights.SemiBold,TextWrapping=TextWrapping.Wrap,Foreground=new SolidColorBrush(Colors.DarkGreen) });
             contents.Children.Add(new TextBlock { Text=item.Location+(item.Resolved?" • Resolved":" • Open"),TextWrapping=TextWrapping.Wrap,Foreground=new SolidColorBrush(Colors.DarkSlateGray) });
+            if(!string.IsNullOrEmpty(item.Photo))
+            {
+                var image=new Image{Stretch=Stretch.Fill};
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image,"Finding evidence image");
+                var marks=new Canvas{IsHitTestVisible=false};
+                var grid=new Grid{Width=320,Height=240};
+                grid.Children.Add(image);grid.Children.Add(marks);
+                if(item.Marked)DrawMarker(marks,item.MarkX,item.MarkY);
+                contents.Children.Add(new Viewbox{Child=grid,MaxWidth=380,MaxHeight=285,Stretch=Stretch.Uniform});
+                var evidenceLabel=new TextBlock{Text="Loading photo…",Foreground=new SolidColorBrush(Colors.DarkSlateGray)};
+                contents.Children.Add(evidenceLabel);
+                _=ShowEvidenceAsync(image,item.Photo,evidenceLabel,item.Marked);
+            }
             contents.Children.Add(new TextBlock { Text=item.Pending?"Awaiting sync":"Synced",FontSize=12,Foreground=new SolidColorBrush(Colors.DarkSlateGray) });
             var toggle = new Button { Content=item.Resolved?"Reopen":"Resolve",Tag=item.Id };
             toggle.Click += async (_,_) =>
@@ -190,5 +279,5 @@ public sealed partial class MainPage : Page
             FindingsList.Children.Add(new Border {Child=contents,Background=new SolidColorBrush(Colors.WhiteSmoke),CornerRadius=new CornerRadius(12),Padding=new Thickness(16)});
         }
     }
-    private sealed record Finding(string Id,string Title,string Location,bool Resolved,long Revision,bool Pending);
+    private sealed record Finding(string Id,string Title,string Location,bool Resolved,long Revision,bool Pending,string Photo,bool Marked,int MarkX,int MarkY);
 }

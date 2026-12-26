@@ -18,7 +18,7 @@ The Dockerized `uno-docs-tool` successfully called the official Uno documentatio
 
 - Real local browser-to-native WebRTC verified; the browser uses the matching published JS runtime and generated stubs, while the review peer dispatches through GrpcDc NuGet. The current prototype's native review peer is in-memory. It is not a production deployment or a claim of arbitrary Internet reachability.
 - Offline reload and reconnect verified with isolated Chromium browser contexts and synthetic data. Physical iPhone/iPad and remote UDP/TURN coverage are not yet established.
-- Photo evidence/defect annotation and responsive visual polish are in active development. No unverified result is marked green.
+- Photo evidence/defect annotation now passes the actual two-viewport Uno UI test: synthetic PNG, compressed JPEG, mark, transfer, receiver image decode, resolution, offline reload, and resync. The first photo attempt surfaced Uno's unimplemented DataWriter.DetachStream; memory-backed stream decoding and an evidence-ready assertion fixed it. Responsive visual polish remains in progress. No physical-device or hosted-network result is implied.
 
 ## UNO TANK
 

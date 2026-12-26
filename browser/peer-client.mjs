@@ -13,14 +13,14 @@ function requirePeer(){
   if (!client || channel?.dataChannel.readyState!=='open') throw Error('Review peer is disconnected');
   return client;
 }
-export async function upsert(id,title,location,status,revision) {
-  const response=await requirePeer().upsert(new Finding({id,title,location,status,revision:BigInt(revision)}),{timeout:5000});
+export async function upsert(id,title,location,status,revision,photo,markPresent,markX,markY) {
+  const response=await requirePeer().upsert(new Finding({id,title,location,status,revision:BigInt(revision),photoJpegBase64:photo,markPresent,markX,markY}),{timeout:5000});
   return String(response.revision);
 }
 export async function list() {
   const items=[];
   for await(const item of await requirePeer().list(new ListFindings(),{timeout:5000})){
-    items.push({id:item.id,title:item.title,location:item.location,status:item.status,revision:String(item.revision)});
+    items.push({id:item.id,title:item.title,location:item.location,status:item.status,revision:String(item.revision),photo:item.photoJpegBase64,markPresent:item.markPresent,markX:item.markX,markY:item.markY});
   }
   return JSON.stringify(items);
 }
@@ -64,7 +64,7 @@ export async function saveDrafts(json){
 }
 export async function prepareOffline(){
   if(!('serviceWorker' in navigator))return 'App shell cache unavailable';
-  await navigator.serviceWorker.register('/service-worker.js');
+  await navigator.serviceWorker.register('/service-worker.js',{type:'module'});
   await navigator.serviceWorker.ready;
   if(!navigator.serviceWorker.controller){
     await new Promise((resolve,reject)=>{
@@ -73,4 +73,47 @@ export async function prepareOffline(){
     });
   }
   return 'Offline ready';
+}
+
+
+// Import/capture an optimized evidence JPEG. Canvas letterboxes onto a 4:3
+// preview and caps the encoded image at 40,000 chars (fits one small DC RPC).
+// No original photo is uploaded automatically, and EXIF/location metadata
+// does not survive the browser canvas encoding.
+export function pickPhoto(){
+  return new Promise((resolve,reject)=>{
+    const input=document.createElement('input');
+    input.type='file';input.accept='image/*';
+    if(/Android|iPhone|iPad/i.test(navigator.userAgent)) input.setAttribute('capture','environment');
+    input.style.cssText='position:fixed;left:-10000px;top:0';
+    document.body.append(input);
+    const clean=()=>input.remove();
+    input.addEventListener('cancel',()=>{clean();resolve('');},{once:true});
+    input.addEventListener('change',async()=>{
+      const file=input.files?.[0];clean();
+      if(!file)return resolve('');
+      if(!file.type.startsWith('image/')||file.size>32*1024*1024)return reject(Error('Choose an image under 32 MiB.'));
+      const url=URL.createObjectURL(file);
+      try{
+        const image=new Image();
+        image.src=url;
+        await image.decode();
+        const canvas=document.createElement('canvas');
+        for(const width of [960,800,640,480,320,240]){
+          canvas.width=width;canvas.height=Math.round(width*3/4);
+          const ctx=canvas.getContext('2d');
+          ctx.fillStyle='#183226';ctx.fillRect(0,0,canvas.width,canvas.height);
+          const scale=Math.min(canvas.width/image.naturalWidth,canvas.height/image.naturalHeight);
+          const w=image.naturalWidth*scale,h=image.naturalHeight*scale;
+          ctx.drawImage(image,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+          for(const quality of [0.82,0.7,0.58,0.45]){
+            const jpeg=canvas.toDataURL('image/jpeg',quality).split(',')[1];
+            if(jpeg.length<=40000)return resolve(jpeg);
+          }
+        }
+        throw Error('Unable to compress the evidence image.');
+      }catch(e){reject(e);}finally{URL.revokeObjectURL(url);}
+    },{once:true});
+    input.click();
+  });
 }
