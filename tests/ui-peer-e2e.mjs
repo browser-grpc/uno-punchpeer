@@ -56,13 +56,35 @@ try{
   const chooser=await chooserPromise;
   await chooser.setFiles({name:'synthetic-site.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await button(a.page,'Mark center').waitFor({timeout:15000});
-  // Pointer interaction on the actual Skia canvas, using the accessible image's bounds.
-  const preview=await a.page.getByRole('img',{name:'Finding photo preview'}).boundingBox();
-  assert(preview&&preview.width>0&&preview.height>0,'photo preview bounds');
-  await a.page.mouse.click(preview.x+preview.width*0.7,preview.y+preview.height*0.55);
+  // Locate the synthetic fixture in the *rendered canvas*, not the semantic
+  // overlay: Uno's accessibility bounds can lag after layout changes.
+  await a.page.getByRole('img',{name:'Finding photo preview'}).waitFor({state:'attached'});
+  async function fixtureBounds(page){
+    const screenshot=(await page.screenshot({animations:'disabled'})).toString('base64');
+    return page.evaluate(async data=>{
+      const img=new Image();img.src='data:image/png;base64,'+data;await img.decode();
+      const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height;
+      const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+      const rgba=ctx.getImageData(0,0,img.width,img.height).data;
+      let left=img.width,top=img.height,right=-1,bottom=-1;
+      for(let y=0;y<img.height;y+=2)for(let x=0;x<img.width;x+=2){
+        const i=(y*img.width+x)*4;
+        if(Math.abs(rgba[i]-216)<5&&Math.abs(rgba[i+1]-210)<5&&Math.abs(rgba[i+2]-196)<5){
+          left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y);
+        }
+      }
+      return {x:left,y:top,width:right-left+1,height:bottom-top+1};
+    },screenshot);
+  }
+  const preview=await fixtureBounds(a.page);
+  assert(preview.width>200&&preview.height>150&&Math.abs(preview.width/preview.height-4/3)<0.05,'rendered photo preview bounds');
+  await a.page.mouse.click(preview.x+preview.width*0.76,preview.y+preview.height*0.63);
   await a.page.getByRole('group',{name:'Photo ready • defect marked',exact:true}).waitFor({state:'attached',timeout:15000});
   await add(a.page,'Loose handrail','Level 2');
   await text(b.page,'Loose handrail').waitFor({state:'attached',timeout:20000});
+  const marker=await a.page.evaluate(async()=>JSON.parse(await (await import('/punchpeer-bridge.mjs')).loadDrafts()).find(f=>f.title==='Loose handrail'));
+  console.log('Persisted normalized marker',marker?.markX,marker?.markY);
+  assert(marker?.marked && Math.abs(marker.markX-760)<45 && Math.abs(marker.markY-630)<45,'marker must persist within 4.5% of the pointer location');
   await text(b.page,'Photo evidence • marked defect').waitFor({state:'attached',timeout:20000});
   await button(b.page,'Resolve').press('Enter');
   await text(a.page,'Level 2 • Resolved').waitFor({state:'attached',timeout:20000});
