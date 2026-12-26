@@ -90,7 +90,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -v punchpeer-review:/data punchpeer:run
 - The native Docker build runs `protoc --csharp_out` for the versioned persistence schema and restores the official Google.Protobuf 3.37.1 runtime. The RPC schema remains `contracts/punch.proto`, with the published GrpcDc NuGet peer and browser runtime unchanged.
 - `PUNCHPEER_REPOSITORY` overrides the local bare repository path. The prior JSON workspace format is not silently migrated or deleted: if a legacy workspace is detected before opening a new Git journal, startup fails with a clear message. Use a fresh synthetic workspace for this prototype or arrange an explicit migration.
 
-The transport gate opens four real browser WebRTC channels across two native peer processes, verifies three accepted events before restart, one sparse checkpoint, identical JPEG object IDs across revisions, rejection of stale writes without commits, exact state after checkpoint + event replay, a fourth event/checkpoint after restart, no remotes, and `git fsck --full`.
+The transport gate opens five real browser WebRTC channels across three native peer processes. It first restarts after event 1 (before any checkpoint), then restarts after event 3 (checkpoint 2 plus later event replay); exact evidence and status survive both. It verifies sparse checkpoints, identical JPEG object IDs across revisions, rejection of stale writes without commits, a fourth event/checkpoint after restart, no remotes, and `git fsck --full`.
 
 See [Git atomic update-ref documentation](https://git-scm.com/docs/git-update-ref) and [Google.Protobuf](https://www.nuget.org/packages/Google.Protobuf/3.37.1).
 

@@ -65,17 +65,20 @@ try{
   const evidence=await b.page.evaluate(()=>window.probe.get());
   assert.deepEqual({...evidence,photo:undefined},{id:'P-42',title:'Guardrail',location:'Deck A',status:'open',revision:'1',mark:[1,725,400],photo:undefined});
   assert(evidence.photo.length>0,'real JPEG evidence must cross transport');
-  assert.deepEqual(await b.page.evaluate(()=>window.probe.upsert('resolved',2)),{id:'P-42',revision:'2',accepted:1});
-  assert.equal((await a.page.evaluate(()=>window.probe.get())).status,'resolved');
-  assert.deepEqual(await a.page.evaluate(()=>window.probe.upsert('open',1)),{id:'P-42',revision:'2',accepted:0},'stale revision must not reopen newer finding');
-  assert.deepEqual(await a.page.evaluate(()=>window.probe.upsert('open',3,0)),{id:'P-42',revision:'2',accepted:0},'newer claimed revision with stale base must not overwrite');
-  assert.deepEqual(await b.page.evaluate(()=>window.probe.upsert('resolved',2)),{id:'P-42',revision:'2',accepted:1},'exact replay must be idempotent');
-  await b.page.evaluate(()=>window.probe.close());await b.context.close();
-  const c=await openPeer();
-  assert.equal((await c.page.evaluate(()=>window.probe.get())).revision,'2');
-  assert.equal(bridge.counters.dataChannels,3);
-  const firstCounters={...bridge.counters};
-  assert(firstCounters.incomingFrames>0&&firstCounters.outgoingFrames>0);
+  assert.equal(git('rev-list','--count','refs/heads/workspace'),'1');
+  assert.deepEqual(git('ls-tree','--name-only','refs/heads/workspace').split('\n'),['event.pb','photo.jpg']);
+  const phase1={...bridge.counters};
+  await a.page.evaluate(()=>window.probe.close());await b.page.evaluate(()=>window.probe.close());
+  await a.context.close();await b.context.close();
+  // First restart happens before any checkpoint exists: replay from genesis.
+  await bridge.close();bridge=await startNativeBridge({repositoryPath,checkpointInterval});
+  const c=await openPeer(),d=await openPeer();
+  assert.deepEqual(await c.page.evaluate(()=>window.probe.get()),evidence,'event-only journal recovers before first checkpoint');
+  assert.deepEqual(await d.page.evaluate(()=>window.probe.upsert('resolved',2)),{id:'P-42',revision:'2',accepted:1});
+  assert.equal((await c.page.evaluate(()=>window.probe.get())).status,'resolved');
+  assert.deepEqual(await c.page.evaluate(()=>window.probe.upsert('open',1)),{id:'P-42',revision:'2',accepted:0},'stale revision must not reopen newer finding');
+  assert.deepEqual(await c.page.evaluate(()=>window.probe.upsert('open',3,0)),{id:'P-42',revision:'2',accepted:0},'newer claimed revision with stale base must not overwrite');
+  assert.deepEqual(await d.page.evaluate(()=>window.probe.upsert('resolved',2)),{id:'P-42',revision:'2',accepted:1},'exact replay must be idempotent');
   assert.deepEqual(await c.page.evaluate(()=>window.probe.upsert('resolved',3)),{id:'P-42',revision:'3',accepted:1});
   const beforeRestart=await c.page.evaluate(()=>window.probe.get());
   assert.equal(beforeRestart.revision,'3');
@@ -90,20 +93,21 @@ try{
   assert(Number(git('cat-file','-s',commits[2]+':event.pb'))<512,'event is metadata protobuf rather than embedded JPEG');
   assert.equal(git('remote'),'','journal must not have a remote');
   assert.equal(beforeRestart.status,'resolved');assert.deepEqual(beforeRestart.mark,[1,725,400]);
-  await a.page.evaluate(()=>window.probe.close());await c.page.evaluate(()=>window.probe.close());
-  await a.context.close();await c.context.close();
-  // Terminate the native process and its channels. Fresh context and fresh native
-  // process must recover the exact JPEG, marker, and newer revision from disk.
+  const phase2={...bridge.counters};
+  await c.page.evaluate(()=>window.probe.close());await d.page.evaluate(()=>window.probe.close());
+  await c.context.close();await d.context.close();
+  // Second restart loads the checkpoint at commit 2 and replays the newer event at commit 3.
   await bridge.close();bridge=await startNativeBridge({repositoryPath,checkpointInterval});
-  const d=await openPeer();
-  assert.deepEqual(await d.page.evaluate(()=>window.probe.get()),beforeRestart,'protobuf checkpoint plus journal event replay across native process restart');
+  const e=await openPeer();
+  assert.deepEqual(await e.page.evaluate(()=>window.probe.get()),beforeRestart,'protobuf checkpoint plus journal event replay across native process restart');
   assert.equal(bridge.counters.dataChannels,1);
-  assert.deepEqual(await d.page.evaluate(()=>window.probe.upsert('open',4)),{id:'P-42',revision:'4',accepted:1});
+  assert.deepEqual(await e.page.evaluate(()=>window.probe.upsert('open',4)),{id:'P-42',revision:'4',accepted:1});
   assert.equal(git('rev-list','--count','refs/heads/workspace'),'4');
   assert.deepEqual(names(git('rev-parse','refs/heads/workspace')),['checkpoint.pb','event.pb','photo.jpg']);
   git('fsck','--full','--no-dangling');
-  console.log(`PASS: 4 real browser RTCDataChannels; Git branch event log, sparse protobuf checkpoints, deduplicated JPEG, restart replay and append verified; stale update ignored; ${firstCounters.incomingFrames+bridge.counters.incomingFrames}/${firstCounters.outgoingFrames+bridge.counters.outgoingFrames} frame directions.`);
-  await d.page.evaluate(()=>window.probe.close());await d.context.close();
+  assert.equal(phase1.dataChannels+phase2.dataChannels+bridge.counters.dataChannels,5);
+  console.log(`PASS: 5 real browser RTCDataChannels across 3 native processes; event-only genesis replay, sparse checkpoint + later event replay, deduplicated JPEG, append and Git fsck verified; ${phase1.incomingFrames+phase2.incomingFrames+bridge.counters.incomingFrames}/${phase1.outgoingFrames+phase2.outgoingFrames+bridge.counters.outgoingFrames} frame directions.`);
+  await e.page.evaluate(()=>window.probe.close());await e.context.close();
 }catch(e){console.error('Transport counters',bridge.counters);throw e;}
 finally{
   await browser.close();
