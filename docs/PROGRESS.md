@@ -39,3 +39,7 @@ Local `demo-capture` image built; isolated UI CI and recorded UI journey passed.
 ## Guarded HTTPS runtime diagnosis
 
 Approved temporary tunnel runs used only synthetic state. The first image lacked the OS CA store; providing the standard CA bundle corrected TLS verification without bypassing certificate checks. Cloudflare allocated a tunnel and verified unauthenticated HTTP rejection plus authenticated HTTPS access. The first browser run exceeded Playwright's 30-second DOM navigation timeout during cold WASM delivery; the next local build uses a commit-based navigation and explicit application readiness bounds. Full external-origin browser E2E is still pending. The tunnel is cleaned up on exit; no URL or cookie is recorded here.
+
+## HTTPS attempt result
+
+The updated tunnel image and all isolated Docker CI checks passed. After the successful guarded HTTPS origin check and initial cold-browser timeout, two more allocation requests timed out at Cloudflare's Quick Tunnel API before any peer opened. The full external HTTPS UI journey is therefore **not green yet**. The temporary test containers were verified stopped. No host network settings changed, TLS verification remained enabled, and no production or private workspace was exposed. Retry only the opt-in target when Cloudflare allocation is available again.
