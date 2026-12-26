@@ -107,3 +107,12 @@ The protobuf finding now carries `base_revision`, and the native ACK explicitly 
 The `transport-test` target includes a separate resilience gate on a disposable Git workspace. A synthetic ref lock forces the native Git update-ref commit to fail after writing objects but before publishing the branch. The actual Uno inspector retains the pending local edit and disconnects, the other inspector sees the original revision, and the branch head and event count are unchanged. Then the test abruptly terminates only its own native peer process while the second browser is connected. That inspector detects the outage, reloads offline, creates and reloads a durable draft, reconnects to a fresh native process on the same Git journal, and both inspectors converge. Exactly three accepted commits remain and Git fsck passes. This is a local deterministic failure-boundary and abrupt process-outage test, not a physical power-loss guarantee.
 
 The bounded larger-workspace E2E performs 130 accepted writes over real browser DataChannels (120 findings plus ten updates), checks a complete streamed list, exactly one checkpoint at the normal 100th event, a single JPEG object shared by thirteen event trees, and restarts into a fresh browser to verify the exact checkpoint-plus-30-event-tail state. Git integrity also passes. The fixture is a correctness test, not a production throughput benchmark.
+
+## Opt-in WebKit engine E2E
+
+```sh
+docker build -f Dockerfile.ci --target webkit-test -t punchpeer:webkit-ci .
+docker run --rm punchpeer:webkit-ci
+```
+
+The isolated runtime installs Playwright's official WebKit Linux ARM64 browser/dependencies inside the temporary test container, not on the host. The same two-UI journey runs with a desktop WebKit context and a 390×844 mobile-emulated iPhone user agent, touch and mobile mode. The local Mac mini run passed WebKit 27.2 (Playwright 1.66.0, browser revision 2405), including actual WebRTC channels to the Git-backed native NuGet peer, photo import and marker, offline reload and durable draft, reconnect, and streamed history. Persisted marker 755/626 against target 760/630; 3 channels, 87/82 frames. The usual Chromium gate also passed. This is Safari-engine compatibility, not a booted iOS Simulator or physical iPhone test. See [Playwright browser guidance](https://playwright.dev/docs/browsers).

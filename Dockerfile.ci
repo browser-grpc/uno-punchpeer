@@ -91,6 +91,12 @@ RUN node resilience-e2e.mjs
 COPY tests/journal-scale-e2e.mjs ./
 RUN node journal-scale-e2e.mjs
 
+# Explicit opt-in browser-engine gate. Runtime installs official WebKit only
+# when this dedicated test container runs; normal/HTTPS/demo builds stay light.
+FROM transport-test AS webkit-test
+ENV PUNCHPEER_BROWSER=webkit
+CMD ["sh","-c","npx playwright install --with-deps webkit && node ui-peer-e2e.mjs"]
+
 # Explicit opt-in HTTPS E2E. Building this image does not start a tunnel.
 # Run only with synthetic data; the per-run guard protects every HTTP request.
 FROM cloudflare/cloudflared:2026.12.1 AS cloudflared-tool

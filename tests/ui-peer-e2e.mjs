@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { chromium, webkit, devices } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ const guard=process.env.PUNCHPEER_QUICK_TUNNEL==='1'?guardedHandler(bridge.handl
 const server=await startSite(0,'127.0.0.1',guard?.handler??bridge.handler);
 let url=`http://127.0.0.1:${server.address().port}/`, tunnel, browser;
 const errors=[];
+const useWebKit=process.env.PUNCHPEER_BROWSER==='webkit';
 const recordDir=process.env.PUNCHPEER_RECORD_DIR;
 const recordings=[];let readyAt=0,finishedAt=0;
 const demoPause=ms=>recordDir?new Promise(r=>setTimeout(r,ms)):Promise.resolve();
@@ -26,7 +27,7 @@ async function enabled(page,name){
 }
 async function open(mobile=false){
   const viewport=mobile?{width:390,height:844}:{width:1024,height:900};
-  const ctx=await browser.newContext({viewport,...(recordDir?{recordVideo:{dir:recordDir,size:viewport}}:{})});
+  const ctx=await browser.newContext({viewport,...(useWebKit&&mobile?{isMobile:true,hasTouch:true,userAgent:devices['iPhone 13'].userAgent}:{}),...(recordDir?{recordVideo:{dir:recordDir,size:viewport}}:{})});
   if(guard)await ctx.addCookies([{name:guard.cookieName,value:guard.token,url,secure:true,httpOnly:true,sameSite:'Lax'}]);
   const startedAt=Date.now();
   const page=await ctx.newPage();
@@ -58,7 +59,7 @@ async function persisted(page,title,expected){
 }
 try{
   if(guard){tunnel=await startQuickTunnel(server.address().port,guard);url=tunnel.origin+'/';}
-  browser=await chromium.launch({headless:true});
+  browser=await (useWebKit?webkit:chromium).launch({headless:true});
   const a=await open(),b=await open(true);
   await connectPage(a.page);await connectPage(b.page);
   if(recordDir){for(const p of [a.page,b.page])await p.getByRole('group',{name:'Offline ready',exact:true}).waitFor({state:'attached',timeout:120000});readyAt=Date.now();await demoPause(4000);}
@@ -179,6 +180,7 @@ try{
     await b.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-mobile-evidence.png',animations:'disabled'});
   }
   finishedAt=Date.now();
+  console.log('Browser engine',useWebKit?'WebKit (Linux, mobile emulation)':'Chromium');
   console.log('PASS: two real Uno WASM browser UIs, native GrpcDc peer, create/resolve, offline PWA reload, durable IndexedDB draft isolation, reconnect synchronization, and Git-backed revision history.',bridge.counters);
 }catch(e){
   console.error('UI peer counters',bridge.counters,'page errors',errors);
