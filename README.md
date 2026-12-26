@@ -62,3 +62,15 @@ docker run --rm punchpeer:tunnel-ci
 ```
 
 The image build and unchanged isolated transport suite passed locally, including access-guard predicate checks. The public HTTPS runtime has not yet been exercised. Cloudflare transports HTTP/signaling, not browser WebRTC UDP; both test browsers and peer are in the same container. This is not a remote-ICE/TURN proof. See [Cloudflare Quick Tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+
+## Reproducible private demo capture
+
+```sh
+docker build -f Dockerfile.ci --target demo-capture -t punchpeer:demo-capture .
+docker create --name punchpeer-demo punchpeer:demo-capture
+docker start -a punchpeer-demo
+docker cp punchpeer-demo:/artifacts/demo/. ./demo-artifacts
+docker rm punchpeer-demo
+```
+
+The target records both actual Uno browser UIs during the same full E2E journey. FFmpeg trims startup and aligns the two recordings by their timestamps into one app-only silent H.264 MP4; the standalone screenshots are captured after the journey. The local recording passed and produced a 50.84-second 1414×900 video. Synthetic data only, no hosted demo; the MP4 is a review artifact, not checked into Git.

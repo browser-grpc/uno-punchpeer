@@ -31,3 +31,7 @@ The verified rendering test locates the synthetic photo in the actual Skia canva
 ## Opt-in HTTPS E2E preparation
 
 The local `tunnel-test` image built successfully with cloudflared 2026.12.1, full normal transport CI and access-guard predicate tests. The runtime starts a temporary cookie-guarded HTTPS tunnel only when explicitly run, with synthetic records. Public HTTPS E2E itself remains unverified; no public tunnel was launched as part of this build.
+
+## Reproducible app-only demo
+
+Local `demo-capture` image built; isolated UI CI and recorded UI journey passed. Actual 50.84-second 1414×900 H.264 silent footage was decoded and visually reviewed at seven points, showing the initial connected UI, photo marking, synchronization, resolution, offline reload and pending draft, and final synchronized list. No staged or simulated network state; synthetic data only. The source and capture workflow are committed, while video and screenshots remain review artifacts.

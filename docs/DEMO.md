@@ -33,3 +33,7 @@ The test fixture is generated solely for demonstration; no real construction inc
 See the [official UNO TANK rules](https://platform.uno/blog/uno-tank-5000-usd-in-prizes-and-topped-up-ai-credits-to-build-your-dream-app/). Prepare the first-screen evidence, screen collage and app-only video; track weekly progress in this repository. Confirm the entrant's Uno account email and the Own Agent + Uno MCP route before contacting the organizers. Do not publish a live unauthenticated demo or share links outside the project without approval.
 
 The application is a functional prototype, not a production construction-record system. Browser-to-native WebRTC is verified in Docker; physical devices and external ICE/TURN are still separate validation gates.
+
+## Recorded walkthrough
+
+Docker `demo-capture` now executes the real verified two-browser test and saves a synchronized side-by-side app-only MP4. The first run passed and yielded 50.84 seconds, 1414×900, H.264, silent. Decoded frame review confirms the actual new finding, exact marker and photo on both peers, resolution, offline reload, pending local draft, and eventual zero-pending synchronization. This is a first review cut, not a contest submission. See the README for reproduction.

@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { startSite } from '../tools/serve.mjs';
 import { startNativeBridge } from '../tools/peer-bridge.mjs';
 import { guardedHandler, startQuickTunnel, verifyGuard } from './quick-tunnel.mjs';
@@ -10,6 +10,10 @@ const guard=process.env.PUNCHPEER_QUICK_TUNNEL==='1'?guardedHandler(bridge.handl
 const server=await startSite(0,'127.0.0.1',guard?.handler??bridge.handler);
 let url=`http://127.0.0.1:${server.address().port}/`, tunnel, browser;
 const errors=[];
+const recordDir=process.env.PUNCHPEER_RECORD_DIR;
+const recordings=[];let readyAt=0;
+const demoPause=ms=>recordDir?new Promise(r=>setTimeout(r,ms)):Promise.resolve();
+async function demoScroll(page,delta){if(recordDir){await page.mouse.move(190,700);await page.mouse.wheel(0,delta);await demoPause(900);}};
 const button=(page,name)=>page.getByRole('button',{name,exact:true});
 const text=(page,value)=>page.getByText(value,{exact:true});
 async function enabled(page,name){
@@ -18,9 +22,12 @@ async function enabled(page,name){
   throw Error('Button did not become enabled: '+name);
 }
 async function open(mobile=false){
-  const ctx=await browser.newContext({viewport:mobile?{width:390,height:844}:{width:1024,height:900}});
+  const viewport=mobile?{width:390,height:844}:{width:1024,height:900};
+  const ctx=await browser.newContext({viewport,...(recordDir?{recordVideo:{dir:recordDir,size:viewport}}:{})});
   if(guard)await ctx.addCookies([{name:guard.cookieName,value:guard.token,url,secure:true,httpOnly:true,sameSite:'Lax'}]);
+  const startedAt=Date.now();
   const page=await ctx.newPage();
+  if(recordDir)recordings.push({ctx,video:page.video(),name:mobile?'phone':'desktop',startedAt});
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url,{waitUntil:'domcontentloaded'});
   const enable=page.locator('#uno-enable-accessibility');
@@ -36,6 +43,7 @@ async function connectPage(page){
 async function add(page,title,location){
   await page.getByRole('textbox',{name:'What needs attention?'}).fill(title);
   await page.getByRole('textbox',{name:'Where?'}).fill(location);
+  await demoPause(1500);
   await button(page,'Add finding').press('Enter');
   await text(page,title).waitFor({state:'attached',timeout:15000});
 }
@@ -44,6 +52,7 @@ try{
   browser=await chromium.launch({headless:true});
   const a=await open(),b=await open(true);
   await connectPage(a.page);await connectPage(b.page);
+  if(recordDir){for(const p of [a.page,b.page])await p.getByRole('group',{name:'Offline ready',exact:true}).waitFor({state:'attached',timeout:120000});readyAt=Date.now();await demoPause(4000);}
   const formA=await text(a.page,'New finding').boundingBox(), listA=await text(a.page,'Punch list').boundingBox();
   const formB=await text(b.page,'New finding').boundingBox(), listB=await text(b.page,'Punch list').boundingBox();
   assert(formA&&listA&&listA.x>formA.x,'desktop must use side-by-side form and list');
@@ -61,6 +70,7 @@ try{
   const chooser=await chooserPromise;
   await chooser.setFiles({name:'synthetic-site.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await button(a.page,'Mark center').waitFor({timeout:15000});
+  await demoPause(2200);
   // Locate the synthetic fixture in the *rendered canvas*, not the semantic
   // overlay: Uno's accessibility bounds can lag after layout changes.
   await a.page.getByRole('img',{name:'Finding photo preview'}).waitFor({state:'attached'});
@@ -85,18 +95,22 @@ try{
   assert(preview.width>200&&preview.height>150&&Math.abs(preview.width/preview.height-4/3)<0.05,'rendered photo preview bounds');
   await a.page.mouse.click(preview.x+preview.width*0.76,preview.y+preview.height*0.63);
   await a.page.getByRole('group',{name:'Photo ready • defect marked',exact:true}).waitFor({state:'attached',timeout:15000});
+  await demoPause(2400);
   await add(a.page,'Loose handrail','Level 2');
   await text(b.page,'Loose handrail').waitFor({state:'attached',timeout:20000});
   const marker=await a.page.evaluate(async()=>JSON.parse(await (await import('/punchpeer-bridge.mjs')).loadDrafts()).find(f=>f.title==='Loose handrail'));
   console.log('Persisted normalized marker',marker?.markX,marker?.markY);
   assert(marker?.marked && Math.abs(marker.markX-760)<45 && Math.abs(marker.markY-630)<45,'marker must persist within 4.5% of the pointer location');
   await text(b.page,'Photo evidence • marked defect').waitFor({state:'attached',timeout:20000});
+  await demoScroll(b.page,900);await demoPause(4000);
   await button(b.page,'Resolve').press('Enter');
   await text(a.page,'Level 2 • Resolved').waitFor({state:'attached',timeout:20000});
+  await demoPause(4000);await demoScroll(b.page,-1500);
   await b.page.getByRole('group',{name:'Offline ready',exact:true}).waitFor({state:'attached',timeout:120000});
   await b.page.waitForFunction(async()=>{const {config}=await import('/uno-config.js');const fonts=config.offline_files.filter(path=>/\.(ttf|woff2?)$/i.test(path));return fonts.length>0 && (await Promise.all(fonts.map(path=>caches.match(path,{ignoreSearch:true})))).every(response=>response?.ok);},null,{timeout:120000});
   await button(b.page,'Disconnect').press('Enter');
   await enabled(b.page,'Connect review peer');
+  await demoPause(2500);
   // Go genuinely offline, reload the cached application, and create a durable draft.
   await b.ctx.setOffline(true);
   await b.page.reload({waitUntil:'domcontentloaded'});
@@ -105,23 +119,28 @@ try{
   await text(b.page,'Loose handrail').waitFor({state:'attached',timeout:30000});
   await text(b.page,'Photo evidence • marked defect').waitFor({state:'attached',timeout:15000});
   await add(b.page,'Unmarked panel','Electrical room');
+  await demoScroll(b.page,1500);await demoPause(3500);
   // Reload once again while still offline: IndexedDB must preserve the draft.
   await b.page.reload({waitUntil:'domcontentloaded'});
   await b.page.locator('#uno-enable-accessibility').waitFor({state:'attached',timeout:120000});
   await b.page.locator('#uno-enable-accessibility').evaluate(el=>el.click());
   await text(b.page,'Unmarked panel').waitFor({state:'attached',timeout:30000});
   assert.equal(await text(a.page,'Unmarked panel').count(),0,'offline draft must remain local');
+  await demoScroll(b.page,1500);await demoPause(4000);await demoScroll(b.page,-1500);
   await b.ctx.setOffline(false);
   await connectPage(b.page);
   await text(a.page,'Unmarked panel').waitFor({state:'attached',timeout:20000});
   assert.equal(bridge.counters.dataChannels,3,'two initial peer channels plus one reconnect');
   assert(bridge.counters.incomingFrames>0&&bridge.counters.outgoingFrames>0);
   assert.deepEqual(errors,[]);
+  await demoScroll(b.page,1500);await demoPause(5000);
   if(process.env.PUNCHPEER_ARTIFACTS){
     await mkdir(process.env.PUNCHPEER_ARTIFACTS,{recursive:true});
+    await a.page.mouse.move(950,150);await a.page.mouse.wheel(0,-2500);
+    await b.page.mouse.move(190,700);await b.page.mouse.wheel(0,-2500);await new Promise(r=>setTimeout(r,700));
     await a.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-desktop.png',animations:'disabled'});
     await b.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-mobile.png',animations:'disabled'});
-    await b.page.mouse.move(190,700);await b.page.mouse.wheel(0,550);
+    await b.page.mouse.move(190,700);await b.page.mouse.wheel(0,900);await new Promise(r=>setTimeout(r,700));
     await b.page.screenshot({path:process.env.PUNCHPEER_ARTIFACTS+'/punchpeer-mobile-evidence.png',animations:'disabled'});
   }
   console.log('PASS: two real Uno WASM browser UIs, native GrpcDc peer, create/resolve, offline PWA reload, durable IndexedDB draft isolation and reconnect synchronization.',bridge.counters);
@@ -129,4 +148,10 @@ try{
   console.error('UI peer counters',bridge.counters,'page errors',errors);
   for(const page of (browser?.contexts()??[]).flatMap(c=>c.pages()))console.error((await page.locator('body').ariaSnapshot()).slice(0,7000));
   throw e;
-}finally{await browser?.close();await tunnel?.close();await bridge.close();await new Promise(r=>server.close(r));}
+}finally{
+  if(recordDir&&recordings.length){
+    await Promise.all(recordings.map(async r=>{await r.ctx.close();await r.video.saveAs(recordDir+'/'+r.name+'.webm');}));
+    await writeFile(recordDir+'/timing.json',JSON.stringify({readyAt,pages:recordings.map(({name,startedAt})=>({name,startedAt}))}));
+  }
+  await browser?.close();await tunnel?.close();await bridge.close();await new Promise(r=>server.close(r));
+}

@@ -91,3 +91,9 @@ COPY --from=cloudflared-tool /usr/local/bin/cloudflared /usr/local/bin/cloudflar
 RUN cloudflared --version
 ENV PUNCHPEER_QUICK_TUNNEL=1
 CMD ["node","ui-peer-e2e.mjs"]
+
+# App-only video from the same verified Playwright journey. No public tunnel.
+FROM transport-test AS demo-capture
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+COPY tests/capture-demo.mjs ./
+CMD ["node","capture-demo.mjs"]
