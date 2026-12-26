@@ -1,0 +1,11 @@
+syntax = "proto3";
+package punchpeer;
+message Finding {
+  string id = 1;
+  string title = 2;
+  string location = 3;
+  string status = 4;
+  uint64 revision = 5;
+}
+message Ack { string id = 1; uint64 revision = 2; }
+service PunchPeer { rpc Upsert(Finding) returns (Ack); }

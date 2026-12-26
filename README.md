@@ -1,16 +1,36 @@
 # PunchPeer
 
-A new Uno Platform application for peer-to-peer field inspections and punch-list collaboration. The goal is to let inspectors and reviewers exchange findings, annotations and status updates with gRPC over WebRTC DataChannels.
+A new Uno Platform application for peer-to-peer field inspections and punch-list collaboration, created for UNO TANK. Inspectors and reviewers will exchange findings, annotations, and status updates through gRPC over WebRTC DataChannels.
 
-## Engineering goals
+## Local Docker workflow
 
-- Uno Platform cross-platform C# UI; browser WebAssembly first.
-- Consume the published `GrpcDc` NuGet package, not a vendored runtime.
-- Protobuf contracts and genuine DataChannel transport.
-- All build, test, tooling and app-run commands live in `Dockerfile.ci`. Host prerequisites: Docker only.
-- Verify two independent peers with Playwright, including bidirectional updates and reconnect behavior.
-- Keep the application independent of the generated grpc-dc repositories.
+The host needs only Docker. No host .NET SDK, Node, protobuf compiler, or Playwright installation is needed.
+
+```sh
+# Local CI; restores and tests the published GrpcDc NuGet package, builds Uno WASM, and runs Playwright
+docker build -f Dockerfile.ci --target test -t punchpeer:ci .
+
+# Build and run the app locally
+docker build -f Dockerfile.ci --target run -t punchpeer:run .
+docker run --rm -p 127.0.0.1:8080:8080 punchpeer:run
+
+# Optional official Uno documentation MCP tool
+docker build -f Dockerfile.ci --target uno-docs-tool -t punchpeer:uno-docs .
+docker run --rm punchpeer:uno-docs
+```
+
+Open http://localhost:8080. No remote CI workflow is configured.
 
 ## Status
 
-New UNO TANK contest project. Implementation and interoperability validation are in progress.
+- Uno Platform 7.0.22 template, .NET 10 WebAssembly UI: local publish verified.
+- Published `GrpcDc` 0.58.1 NuGet package: descriptor-driven finding upsert and revision acknowledgement passed in native memory-transport smoke test.
+- Uno's public documentation MCP was queried for XAML accessibility and Playwright UI testing guidance. The Docker tool reproduces the query.
+- Local punch-list add/resolve UI is implemented. Playwright validation and real WebRTC peer integration are in progress. The current smoke test does **not** claim DataChannel or reconnect coverage.
+- WASM UI threading is not supported by the current Uno bootstrapper; the blocking native GrpcDc transport requires a verified nonblocking adapter or native peer boundary.
+
+## Design
+
+The protobuf contract in `contracts/punch.proto` defines findings and revision acknowledgements. The current project is independent of the generated grpc-dc repositories; the published NuGet package is restored, never vendored. Next milestone: typed generation, a real DataChannel connection and two-peer Playwright interoperability.
+
+Apache-2.0, matching [grpc-dc](https://github.com/browser-grpc/grpc-over-datachannels).
