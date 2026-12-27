@@ -9,9 +9,22 @@ import { guardedHandler, startQuickTunnel, verifyGuard } from './quick-tunnel.mj
 verifyGuard();
 const journalDir=await mkdtemp(join(tmpdir(),'punchpeer-ui-'));
 const bridge=await startNativeBridge({repositoryPath:join(journalDir,'workspace.git')});
-const guard=process.env.PUNCHPEER_QUICK_TUNNEL==='1'?guardedHandler(bridge.handler):null;
-const server=await startSite(0,'127.0.0.1',guard?.handler??bridge.handler);
-let url=`http://127.0.0.1:${server.address().port}/`, tunnel, browser;
+const externalTunnel=process.env.PUNCHPEER_QUICK_TUNNEL==='1';
+const localHttps=process.env.PUNCHPEER_LOCAL_HTTPS==='1';
+assert(!(externalTunnel&&localHttps),'choose exactly one HTTPS mode');
+const guard=externalTunnel||localHttps?guardedHandler(bridge.handler):null;
+const workerRequests=[];
+const guardedSignal=guard?async(req,res)=>{
+  const path=new URL(req.url,'http://localhost').pathname;
+  if(req.headers['service-worker']==='script'||path==='/service-worker.js'){
+    const matches=(req.headers.cookie??'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(guard.cookieName+'='));
+    const cookie=guard.isAllowed(req.headers.cookie)?'valid':matches.length===0?'missing':matches.length>1?'duplicate':'mismatch';
+    res.on('finish',()=>{const entry={worker:req.headers['service-worker']==='script',cookie,status:res.statusCode};workerRequests.push(entry);console.log('Worker origin outcome',JSON.stringify(entry));});
+  }
+  return guard.handler(req,res);
+}:bridge.handler;
+const server=await startSite(0,'127.0.0.1',guardedSignal);
+let url=`http://127.0.0.1:${server.address().port}/`, tunnel, tls, browser;
 const errors=[];
 const useWebKit=process.env.PUNCHPEER_BROWSER==='webkit';
 const recordDir=process.env.PUNCHPEER_RECORD_DIR;
@@ -27,7 +40,7 @@ async function enabled(page,name){
 }
 async function open(mobile=false){
   const viewport=mobile?{width:390,height:844}:{width:1024,height:900};
-  const ctx=await browser.newContext({viewport,...(useWebKit&&mobile?{isMobile:true,hasTouch:true,userAgent:devices['iPhone 13'].userAgent}:{}),...(recordDir?{recordVideo:{dir:recordDir,size:viewport}}:{})});
+  const ctx=await browser.newContext({viewport,ignoreHTTPSErrors:false,...(useWebKit&&mobile?{isMobile:true,hasTouch:true,userAgent:devices['iPhone 13'].userAgent}:{}),...(recordDir?{recordVideo:{dir:recordDir,size:viewport}}:{})});
   if(guard)await ctx.addCookies([{name:guard.cookieName,value:guard.token,url,secure:true,httpOnly:true,sameSite:'Lax'}]);
   const startedAt=Date.now();
   const page=await ctx.newPage();
@@ -58,7 +71,8 @@ async function persisted(page,title,expected){
   throw Error('Demo finding did not reach expected persisted state: '+JSON.stringify(expected));
 }
 try{
-  if(guard){tunnel=await startQuickTunnel(server.address().port,guard);url=tunnel.origin+'/';}
+  if(externalTunnel){tunnel=await startQuickTunnel(server.address().port,guard);url=tunnel.origin+'/';}
+  if(localHttps){const {startTrustedLocalHttps}=await import('./trusted-local-https.mjs');tls=await startTrustedLocalHttps(server.address().port);url=tls.url;assert.equal(await tls.status('/'),403);assert.equal(await tls.status('/service-worker.js'),403);console.log('PASS: trusted local HTTPS refuses unauthenticated app and worker');}
   browser=await (useWebKit?webkit:chromium).launch({headless:true});
   const a=await open(),b=await open(true);
   await connectPage(a.page);await connectPage(b.page);
@@ -143,6 +157,7 @@ try{
   assert.equal(bridge.counters.dataChannels,3,'two initial peer channels plus one reconnect');
   assert(bridge.counters.incomingFrames>0&&bridge.counters.outgoingFrames>0);
   assert.deepEqual(errors,[]);
+  if(localHttps)assert(workerRequests.some(s=>s.worker&&s.cookie==='valid'&&s.status===200),'trusted HTTPS browser-managed worker fetch must be authenticated');
   await button(a.page,'View history for Loose handrail').press('Enter');
   await text(a.page,'Revision 2 • Resolved').waitFor({state:'attached',timeout:20000});
   await text(a.page,'Revision 1 • Open').waitFor({state:'attached',timeout:15000});
@@ -192,5 +207,5 @@ try{
     await Promise.all(recordings.map(async r=>{await r.ctx.close();await r.video.saveAs(recordDir+'/'+r.name+'.webm');}));
     await writeFile(recordDir+'/timing.json',JSON.stringify({readyAt,finishedAt,pages:recordings.map(({name,startedAt})=>({name,startedAt}))}));
   }
-  await browser?.close();await tunnel?.close();await bridge.close();await new Promise(r=>server.close(r));await rm(journalDir,{recursive:true,force:true});
+  await browser?.close();await tunnel?.close();await tls?.close();await bridge.close();await new Promise(r=>server.close(r));await rm(journalDir,{recursive:true,force:true});
 }

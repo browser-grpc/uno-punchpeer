@@ -71,7 +71,7 @@ export async function saveDrafts(json){
 }
 export async function prepareOffline(){
   if(!('serviceWorker' in navigator))return 'App shell cache unavailable';
-  await navigator.serviceWorker.register('/service-worker.js',{type:'module'});
+  await navigator.serviceWorker.register('/service-worker.js',{type:'classic'});
   await navigator.serviceWorker.ready;
   if(!navigator.serviceWorker.controller){
     await new Promise((resolve,reject)=>{

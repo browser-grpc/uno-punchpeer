@@ -47,6 +47,8 @@ COPY src-ui/ /src/PunchPeer/PunchPeer/
 # Include the bridge as a static web asset before publish, so Uno's own PWA service worker can pre-cache it.
 COPY --from=browser-tools /browser/punchpeer-bridge.mjs /src/PunchPeer/PunchPeer/Platforms/WebAssembly/wwwroot/punchpeer-bridge.mjs
 RUN cd /src/PunchPeer/PunchPeer && dotnet publish -c Release -f net10.0-browserwasm -p:AllowUnsafeBlocks=true -o /out
+COPY tools/prepare-worker.py /tools/prepare-worker.py
+RUN python3 /tools/prepare-worker.py /out/wwwroot
 
 FROM node:22-bookworm-slim AS run
 WORKDIR /app
@@ -121,3 +123,9 @@ FROM transport-test AS guard-local-test
 RUN apt-get update && apt-get install -y --no-install-recommends openssl libnss3-tools && rm -rf /var/lib/apt/lists/*
 COPY tests/guarded-worker-local.mjs ./
 CMD ["node", "guarded-worker-local.mjs"]
+
+# Full guarded Uno application over an isolated trusted HTTPS origin.
+FROM guard-local-test AS guard-full-test
+COPY tests/trusted-local-https.mjs ./
+ENV PUNCHPEER_LOCAL_HTTPS=1
+CMD ["node", "ui-peer-e2e.mjs"]
