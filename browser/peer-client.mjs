@@ -1,13 +1,26 @@
-import { httpSignalingChannel } from 'grpc-dc';
+import { httpSignalingChannel, rendezvousChannel } from 'grpc-dc';
 import { PunchPeerClient } from './generated/punch_grpc_dc.js';
 import { Finding, ListFindings, HistoryRequest } from './generated/punch_pb.js';
 let channel, client;
+export function connectionLabel(){
+  if(channel?.dataChannel.readyState!=='open')throw Error('Review peer is disconnected');
+  return channel.route?.route==='relay'?'Connected • WebRTC via TURN':channel.route?.route==='direct'?'Connected • WebRTC direct':'Connected • WebRTC';
+}
 export async function connect() {
   if (channel?.dataChannel.readyState==='open') return 'Connected';
   disconnect();
-  channel=await httpSignalingChannel('/grpc-dc/signal',{connectTimeoutMs:15000});
+  // A missing rendezvous endpoint preserves the default HTTP-signaled route.
+  // An auth/error response is not treated as permission to use another route.
+  const route=await fetch('/grpc-dc/rendezvous',{cache:'no-store'});
+  if(route.status===404)channel=await httpSignalingChannel('/grpc-dc/signal',{connectTimeoutMs:15000});
+  else {
+    if(!route.ok)throw Error('Rendezvous unavailable');
+    const {descriptor,relay}=await route.json();
+    channel=await rendezvousChannel(descriptor,{mode:'auto',directTimeoutMs:3000,timeoutMs:20000,relay});
+  }
   client=new PunchPeerClient(channel);
-  return channel.dataChannel.readyState==='open'?'Connected':'Disconnected';
+  if(channel.dataChannel.readyState!=='open') throw Error('Review peer is disconnected');
+  return 'Connected';
 }
 function requirePeer(){
   if (!client || channel?.dataChannel.readyState!=='open') throw Error('Review peer is disconnected');
@@ -32,7 +45,7 @@ export async function history(id) {
   return JSON.stringify(entries);
 }
 export function disconnect(){
-  if(channel)channel.closeSignaling();
+  if(channel){if(channel.closeRendezvous)channel.closeRendezvous();else channel.closeSignaling();}
   channel=undefined;client=undefined;
 }
 

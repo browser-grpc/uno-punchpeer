@@ -137,7 +137,18 @@ RUN git clone --depth 1 --branch v0.58.1 https://github.com/browser-grpc/grpc-ov
  && test "$(git -C /upstream rev-parse HEAD)" = 08a80852c0b5c2be7fedc00cea27edc84b52624c \
  && cargo build --release --locked --manifest-path /upstream/webrtc/rust/Cargo.toml --bin dc-relay
 FROM transport-test AS paired-relay-test
-COPY --from=paired-relay-tools /upstream/ /upstream/
+COPY --from=paired-relay-tools /upstream/examples/mesh/ /upstream/examples/mesh/
+COPY --from=paired-relay-tools /upstream/webrtc/js/ /upstream/webrtc/js/
 COPY --from=paired-relay-tools /upstream/webrtc/rust/target/release/dc-relay /usr/local/bin/dc-relay
 COPY tests/paired-relay-e2e.mjs ./
 CMD ["node", "paired-relay-e2e.mjs"]
+
+# Explicit synthetic mobile relay mode. Publish only to host loopback and
+# never mount a user workspace. The regular `run` image is unchanged.
+FROM run AS paired-relay-run
+COPY --from=paired-relay-tools /upstream/examples/mesh/ /upstream/examples/mesh/
+COPY --from=paired-relay-tools /upstream/webrtc/js/ /upstream/webrtc/js/
+COPY --from=paired-relay-tools /upstream/webrtc/rust/target/release/dc-relay /usr/local/bin/dc-relay
+COPY tools/paired-relay.mjs /app/tools/
+ENV PUNCHPEER_RELAY_TEST=1
+EXPOSE 3478/tcp

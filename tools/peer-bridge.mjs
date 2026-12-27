@@ -57,7 +57,7 @@ export async function startNativeBridge({advertiseIp, udpPort,repositoryPath,che
   // Explicitly enabled by the isolated relay test; do not publish it by default.
   let listener;
   if(rendezvous){
-    try{listener=await RendezvousListener.bind({address:'127.0.0.1',port:0,onChannel:(dc,peer)=>{
+    try{listener=await RendezvousListener.bind({address:'127.0.0.1',port:0,...(typeof rendezvous==='object'?rendezvous:{}),onChannel:(dc,peer)=>{
       if(dc.label!=='grpc'){dc.close();return;}
       serve(dc);dc.addEventListener('close',()=>peer.close().catch(()=>{}));
     }});}catch(e){await handler.closePeers();await stopNative('SIGTERM');throw e;}

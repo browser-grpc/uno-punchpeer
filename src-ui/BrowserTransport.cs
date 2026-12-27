@@ -5,6 +5,8 @@ internal static partial class BrowserTransport
     internal static Task InitializeAsync() => JSHost.ImportAsync("punchpeer", "/punchpeer-bridge.mjs");
     [JSImport("connect","punchpeer")]
     internal static partial Task<string> ConnectAsync();
+    [JSImport("connectionLabel","punchpeer")]
+    internal static partial string ConnectionLabel();
     [JSImport("disconnect","punchpeer")]
     internal static partial void Disconnect();
     [JSImport("upsert","punchpeer")]

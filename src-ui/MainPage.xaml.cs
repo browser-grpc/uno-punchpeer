@@ -22,6 +22,7 @@ public sealed partial class MainPage : Page
     private Task? _initialization;
     private bool _durable;
     private int _connectionVersion;
+    private string _connectionLabel = "Connected • WebRTC";
     private string _rendered = "";
     private string _draftPhoto="";
     private bool _draftMarked;
@@ -121,11 +122,13 @@ public sealed partial class MainPage : Page
             await EnsureInitializedAsync();
             if(!_initialized)throw new InvalidOperationException("Browser transport unavailable");
             await BrowserTransport.ConnectAsync();
+            var connectionLabel = BrowserTransport.ConnectionLabel();
             if (version != _connectionVersion) { BrowserTransport.Disconnect(); return; }
+            _connectionLabel = connectionLabel;
             _connected = true;
             // The durable peer owns acknowledged revisions. Replay only pending local edits.
             DisconnectButton.IsEnabled = true;
-            SetStatus(ConnectionText,"Connected • WebRTC");
+            SetStatus(ConnectionText,_connectionLabel);
             await SyncAsync();
         }
         catch (Exception) { Disconnect("Offline • connection failed; local drafts retained"); }
@@ -205,7 +208,7 @@ public sealed partial class MainPage : Page
                     _findings[remote.Id]=remote;
                 // Pending changes are never overwritten by list polling.
             }
-            SetStatus(ConnectionText,"Connected • WebRTC");
+            SetStatus(ConnectionText,_connectionLabel);
             Render();
             await PersistAsync();
         }
