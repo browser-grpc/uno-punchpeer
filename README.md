@@ -1,6 +1,8 @@
 # PunchPeer
 
-A new Uno Platform application for peer-to-peer field inspections and punch-list collaboration, created for UNO TANK. Inspectors and reviewers will exchange findings, annotations, and status updates through gRPC over WebRTC DataChannels.
+An offline-ready Uno Platform application for field inspections and punch-list collaboration, created for UNO TANK. Inspectors and reviewers exchange findings, marked photo evidence, and status updates through gRPC over WebRTC DataChannels, with explicit conflict resolution and a Git-backed revision history.
+
+![PunchPeer first screen, synthetic inspection data](docs/contest/first-screen.png)
 
 ## Local Docker workflow
 
@@ -61,7 +63,7 @@ docker build -f Dockerfile.ci --target tunnel-test -t punchpeer:tunnel-ci .
 docker run --rm punchpeer:tunnel-ci
 ```
 
-The image build and unchanged isolated transport suite passed locally, including access-guard predicate checks. The guarded public HTTPS runtime has been exercised: unauthenticated access rejected and authenticated access permitted through the temporary TLS origin. Full browser E2E is still being verified; the first cold WASM load exceeded Playwright's default navigation timeout. TLS verification stays enabled with the CA bundle from the pinned official cloudflared image. Cloudflare transports HTTP/signaling, not browser WebRTC UDP; both test browsers and peer are in the same container. This is not a remote-ICE/TURN proof. See [Cloudflare Quick Tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
+The image build and unchanged isolated transport suite passed locally, including access-guard predicate checks. The guarded public HTTPS runtime has been exercised: unauthenticated access rejected and authenticated access permitted through the temporary TLS origin. Full guarded browser E2E subsequently passed with authenticated worker asset requests, real WebRTC, marked photo evidence, offline reload, conflict-free reconnect, and Git history. The post-relay-integration local HTTPS regression also passed (three channels, 60 inbound/62 outbound frames). TLS verification stays enabled with the CA bundle from the pinned official cloudflared image. Cloudflare transports HTTP/signaling, not browser WebRTC UDP; both test browsers and peer are in the same container. This is not a remote-ICE/TURN proof. See [Cloudflare Quick Tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
 ## Reproducible private demo capture
 
@@ -116,3 +118,19 @@ docker run --rm punchpeer:webkit-ci
 ```
 
 The isolated runtime installs Playwright's official WebKit Linux ARM64 browser/dependencies inside the temporary test container, not on the host. The same two-UI journey runs with a desktop WebKit context and a 390×844 mobile-emulated iPhone user agent, touch and mobile mode. The local Mac mini run passed WebKit 27.2 (Playwright 1.66.0, browser revision 2405), including actual WebRTC channels to the Git-backed native NuGet peer, photo import and marker, offline reload and durable draft, reconnect, and streamed history. Persisted marker 755/626 against target 760/630; 3 channels, 87/82 frames. The usual Chromium gate also passed. This is Safari-engine compatibility, not a booted iOS Simulator or physical iPhone test. See [Playwright browser guidance](https://playwright.dev/docs/browsers).
+
+
+## Local synthetic TURN/TCP mobile demonstration
+
+For environments that expose Docker host TCP but not UDP (including the tested Colima SSH port forwarder), the optional synthetic runner reuses the upstream pinned `dc-relay` paired rendezvous adapter. It exercises the same GrpcDc NuGet peer and npm browser API; it does not introduce a custom transport or expose real workspace data.
+
+```sh
+docker build -f Dockerfile.ci --target paired-relay-run -t punchpeer:relay-demo .
+docker run --rm --name punchpeer-relay-demo \\
+  -p 127.0.0.1:18082:8080 -p 127.0.0.1:3478:3478/tcp \\
+  punchpeer:relay-demo
+```
+
+Open http://127.0.0.1:18082 and select **Connect review peer**. The app tries a direct rendezvous channel first, then reports **Connected • WebRTC via TURN** if the paired relay is used. The runner refuses legacy or existing persistent workspaces and creates a temporary synthetic journal. Don't publish its ports beyond loopback, mount real data, or treat it as a production authentication boundary. Stop it after the demo.
+
+Verified on a booted iPhone 16 Pro Safari (iOS 18.5) and Android API 35 Chromium 162: iOS created a synthetic photo finding with a defect marker; Android received the evidence and resolved it; iOS received the resolution live. Both showed zero pending changes. Git contained exactly two accepted events, the same JPEG object in both commits, and passed integrity checks. This is actual simulator-to-native-reviewer transport through a local TURN/TCP relay, not a physical-device or public deployment test. The normal Docker CI and local trusted HTTPS E2E remain green.
