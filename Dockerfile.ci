@@ -129,3 +129,15 @@ FROM guard-local-test AS guard-full-test
 COPY tests/trusted-local-https.mjs ./
 ENV PUNCHPEER_LOCAL_HTTPS=1
 CMD ["node", "ui-peer-e2e.mjs"]
+
+# Optional built-in paired TURN fixture. Source pinned to the same upstream
+# release commit as GrpcDc and grpc-dc; only the local synthetic test uses it.
+FROM rust:1.90-bookworm AS paired-relay-tools
+RUN git clone --depth 1 --branch v0.58.1 https://github.com/browser-grpc/grpc-over-datachannels.git /upstream \
+ && test "$(git -C /upstream rev-parse HEAD)" = 08a80852c0b5c2be7fedc00cea27edc84b52624c \
+ && cargo build --release --locked --manifest-path /upstream/webrtc/rust/Cargo.toml --bin dc-relay
+FROM transport-test AS paired-relay-test
+COPY --from=paired-relay-tools /upstream/ /upstream/
+COPY --from=paired-relay-tools /upstream/webrtc/rust/target/release/dc-relay /usr/local/bin/dc-relay
+COPY tests/paired-relay-e2e.mjs ./
+CMD ["node", "paired-relay-e2e.mjs"]
