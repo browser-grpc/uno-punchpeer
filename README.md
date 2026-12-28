@@ -4,6 +4,13 @@ An offline-ready Uno Platform application for field inspections and punch-list c
 
 ![PunchPeer first screen, synthetic inspection data](docs/contest/first-screen.png)
 
+## UNO TANK materials
+
+- [Screen collage (v3)](https://github.com/browser-grpc/uno-punchpeer/blob/e9f58f27d21788a34d0840ef724547ae05f31625/docs/contest/punchpeer-screen-collage-v3.png) — synthetic inspection screens.
+- [App-only demo video (v3, 86.08 seconds, MP4)](https://raw.githubusercontent.com/browser-grpc/uno-punchpeer/e9f58f27d21788a34d0840ef724547ae05f31625/docs/contest/punchpeer-demo-v3.mp4) — includes the offline conflict-resolution journey and the actual iOS/Android simulator review.
+
+Both use synthetic data; there is no hosted live demo.
+
 ## Local Docker workflow
 
 The host needs only Docker. No host .NET SDK, Node, protobuf compiler, or Playwright installation is needed.
@@ -65,7 +72,7 @@ docker run --rm punchpeer:tunnel-ci
 
 The image build and unchanged isolated transport suite passed locally, including access-guard predicate checks. The guarded public HTTPS runtime has been exercised: unauthenticated access rejected and authenticated access permitted through the temporary TLS origin. Full guarded browser E2E subsequently passed with authenticated worker asset requests, real WebRTC, marked photo evidence, offline reload, conflict-free reconnect, and Git history. The post-relay-integration local HTTPS regression also passed (three channels, 60 inbound/62 outbound frames). TLS verification stays enabled with the CA bundle from the pinned official cloudflared image. Cloudflare transports HTTP/signaling, not browser WebRTC UDP; both test browsers and peer are in the same container. This is not a remote-ICE/TURN proof. See [Cloudflare Quick Tunnel documentation](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).
 
-## Reproducible private demo capture
+## Reproducible demo capture (earlier private review)
 
 ```sh
 docker build -f Dockerfile.ci --target demo-capture -t punchpeer:demo-capture .
@@ -75,7 +82,7 @@ docker cp punchpeer-demo:/artifacts/demo/. ./demo-artifacts
 docker rm punchpeer-demo
 ```
 
-The target records both actual Uno browser UIs during the same full E2E journey. FFmpeg trims startup and aligns the two recordings by their timestamps into one app-only silent H.264 MP4; the standalone screenshots are captured after the journey. The updated recording passed with the Git history and actual competing offline edit/explicit reconciliation, producing a 73.08-second 1414×900 app-only video. The Docker capture workflow also creates a 1478×1864 four-screen collage using the unchanged screenshots. The recording verifies the complete journey fits inside the 90-second limit; it does not silently truncate the ending. Synthetic data only, no hosted demo; media are private review artifacts, not checked into Git.
+The target records both actual Uno browser UIs during the same full E2E journey. FFmpeg trims startup and aligns the two recordings by their timestamps into one app-only silent H.264 MP4; the standalone screenshots are captured after the journey. The updated recording passed with the Git history and actual competing offline edit/explicit reconciliation, producing a 73.08-second 1414×900 app-only video. The Docker capture workflow also creates a 1478×1864 four-screen collage using the unchanged screenshots. The recording verifies the complete journey fits inside the 90-second limit; it does not silently truncate the ending. This earlier 73.08-second capture and its collage were private review artifacts. The public v3 contest materials linked above are a separate approved cut, including actual mobile simulator evidence. Both use synthetic data; no hosted demo.
 
 ## Durable native reviewer: Git as the event log
 
